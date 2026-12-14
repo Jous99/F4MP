@@ -463,6 +463,33 @@ namespace F4MP
     // jugador (fuego amigo: se ignora, estamos en modo cooperativo).
     static std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> g_bodyNpcHitAt;
 
+    // Vida que un cuerpo de jugador me ha quitado a MI (no deberia pasar, pero si su IA
+    // llega a dar un golpe antes de que la calmemos, se la devolvemos: modo cooperativo).
+    static float g_friendlyHeal = 0.0f;
+
+    // Convierte el cuerpo de un jugador remoto en una MARIONETA: un muneco que solo se
+    // mueve con lo que llega por la red, sin decisiones propias. El cuerpo es un NPC (lo
+    // crea placeatme), y un NPC tiene IA: decide si pelea, a quien ataca, si huye... Por
+    // eso actuaba como un enemigo. Aqui le quitamos todo eso:
+    //  - kAttackingDisabled / kCastingDisabled: el motor no le deja atacar ni lanzar nada.
+    //  - kAngryWithPlayer / kAttackOnSight: borrar el "enfado" (p. ej. si le diste sin querer).
+    //  - Agresividad y ayuda a 0: no empieza peleas ni se mete en las de otros.
+    //  - Si aun asi entra en combate, lo sacamos (StopCombat).
+    // Se llama en cada tick porque la IA del juego puede volver a cambiar estas cosas.
+    static void MakePuppet(RE::Actor* a)
+    {
+        using F = RE::Actor::BOOL_FLAGS;
+        a->boolFlags.set(F::kAttackingDisabled, F::kCastingDisabled, F::kDoNotShowOnStealthMeter);
+        a->boolFlags.reset(F::kAngryWithPlayer, F::kAttackOnSight);
+        if (auto* avs = RE::ActorValue::GetSingleton()) {
+            if (avs->aggression && a->GetActorValue(*avs->aggression) != 0.0f)
+                a->SetActorValue(*avs->aggression, 0.0f);     // 0 = "no agresivo"
+            if (avs->assistance && a->GetActorValue(*avs->assistance) != 0.0f)
+                a->SetActorValue(*avs->assistance, 0.0f);     // 0 = "no ayuda a nadie"
+        }
+        if (a->IsInCombat()) a->StopCombat();
+    }
+
     // Escuchador de golpes del juego (TESHitEvent). El juego llama a ProcessEvent cada vez
     // que algo golpea a algo, en el hilo principal.
     class HitSink : public RE::BSTEventSink<RE::TESHitEvent>
@@ -476,6 +503,17 @@ namespace F4MP
             if (!target || !cause) return RE::BSEventNotifyControl::kContinue;
             const uint32_t tid = target->GetFormID();
             const uint32_t cid = cause->GetFormID();
+            // Un cuerpo de jugador me ha pegado a MI: apuntar esa vida para devolvermela.
+            if (tid == 0x14) {
+                for (auto& [pid, fid] : g_bodies) {
+                    if (fid == cid) {
+                        const auto& h = a_event.hitData;
+                        g_friendlyHeal += std::max(h.healthDamage, h.totalDamage);
+                        break;
+                    }
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
             // Quien pega: si es mi jugador (0x14) u otro cuerpo de jugador, es fuego amigo.
             if (cid == 0x14) return RE::BSEventNotifyControl::kContinue;
             for (auto& [pid, fid] : g_bodies)
@@ -804,6 +842,14 @@ namespace F4MP
         // Objetos cogidos y contenedores cambiados por los demas jugadores.
         ApplyWorldItems(net);
 
+        // Fuego amigo: devolverme la vida que me haya quitado un cuerpo de jugador.
+        if (g_friendlyHeal > 0.0f) {
+            auto* yo = RE::PlayerCharacter::GetSingleton();
+            const auto* hp = HealthAV();
+            if (yo && hp && !yo->IsDead(false)) yo->RestoreActorValue(*hp, g_friendlyHeal);
+            g_friendlyHeal = 0.0f;
+        }
+
         // Danio que me han hecho los NPCs en la maquina de otro jugador (normalmente el
         // host, donde los NPCs atacan a mi cuerpo). Me lo quito a mi mismo.
         if (const float danio = net.PopPlayerDamage(); danio > 0.0f) {
@@ -823,6 +869,9 @@ namespace F4MP
             auto* form = RE::TESForm::GetFormByID(fid);
             auto* actor = form ? form->As<RE::Actor>() : nullptr;
             if (!actor) continue;
+
+            // Marioneta: sin IA de combate (no ataca, no se enfada, no pelea).
+            MakePuppet(actor);
 
             // Ropa y armas del jugador remoto (solo hace algo cuando cambian).
             ApplyEquipment(pid, actor);
@@ -1046,6 +1095,7 @@ namespace F4MP
                     // nosotros con Actor::Move.
                     actor->InitiateDoNothingPackage();
                     actor->StopCombat();
+                    MakePuppet(actor);
                     REX::INFO("[F4MP] cuerpo asignado a jugador {} (actor {:#x}), IA calmada", g_spawnFor, actor->GetFormID());
                 }
                 g_spawnPending = false;

@@ -22,6 +22,7 @@ Lo indica la columna *Servidor*.
 | Apariencia (cara, pelo, sexo) | ⬜ | — | Difícil: el cuerpo usa la base del jugador local (0x7). Hay que crear un NPC base por jugador. |
 | Disparos / recarga (animación) | 🧪 | **Sí** | Mensaje `PlayerAction` (16). Se detecta con `gunState` y el cuerpo recibe el evento de animación. Primera versión: el log dice qué evento acepta el juego. Aún **sin bala ni daño real**. |
 | Vida, daño y muerte de jugadores | 🧪 | **Sí** | **Modo cooperativo**: sin PvP ni fuego amigo. El cuerpo de otro jugador es inmortal en tu juego (se le devuelve la vida cada tick). Si quien le pegó fue un NPC (lo detecta `TESHitEvent`), esa vida se le manda al jugador con `PlayerDamage` (18) y la pierde en su juego (puede morir). |
+| Cuerpo = marioneta (sin IA hostil) | 🧪 | — | El cuerpo no ataca ni se enfada: `kAttackingDisabled`, agresividad 0, `StopCombat` cada tick. Si aun así te golpea, se te devuelve la vida. |
 | Nombre sobre la cabeza | 🧪 | — | Etiqueta limpia (nombre + distancia), sin la línea verde; se desvanece con la distancia y desaparece a >150 m. |
 
 ## NPCs (host autoritativo)
