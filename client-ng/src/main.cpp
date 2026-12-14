@@ -64,6 +64,54 @@ namespace F4MP
         return a;
     }
 
+    // ================= EQUIPO (Fase 3): armas y ropa =================
+    // Lista las armas y piezas de ropa/armadura que el jugador lleva PUESTAS. Recorremos
+    // su inventario (inventoryList) y, de cada objeto, miramos si alguna de sus "pilas"
+    // (stacks) esta equipada. Solo mandamos el FormID base del objeto.
+    static Network::PlayerEquipmentMsg CaptureEquipment(uint32_t myId)
+    {
+        Network::PlayerEquipmentMsg e{};
+        e.playerId = myId;
+        auto* pl = RE::PlayerCharacter::GetSingleton();
+        if (!pl || !pl->inventoryList) return e;
+        auto* inv = pl->inventoryList;
+        inv->rwLock.lock_read();               // el juego tambien toca el inventario: candado de lectura
+        for (auto& item : inv->data) {
+            if (e.count >= std::size(e.items)) break;
+            auto* obj = item.object;
+            if (!obj || !(obj->Is(RE::ENUM_FORM_ID::kARMO) || obj->Is(RE::ENUM_FORM_ID::kWEAP)))
+                continue;                      // solo ropa/armadura y armas
+            if (obj->GetFormID() >= 0xFF000000)
+                continue;                      // objeto creado en partida: su ID no existe en el otro PC
+            for (auto* st = item.stackData.get(); st; st = st->nextStack.get()) {
+                if (st->IsEquipped()) { e.items[e.count++] = obj->GetFormID(); break; }
+            }
+        }
+        inv->rwLock.unlock_read();
+        return e;
+    }
+
+    // Hilo principal: manda el equipo si ha cambiado, y si no, cada 3 s igualmente (por si
+    // alguien se conecto tarde o se perdio un paquete).
+    static void SendEquipmentIfChanged()
+    {
+        auto& net = Network::NetworkClient::GetInstance();
+        if (!net.IsConnected() || g_hideSelf) return;
+        static Network::PlayerEquipmentMsg s_last{};
+        static std::chrono::steady_clock::time_point s_lastSend{};
+        auto eq = CaptureEquipment(net.GetPlayerId());
+        std::sort(eq.items, eq.items + eq.count);   // ordenado: asi comparar es facil
+        const auto ahora = std::chrono::steady_clock::now();
+        const bool cambio = eq.count != s_last.count ||
+                            !std::equal(eq.items, eq.items + eq.count, s_last.items);
+        if (cambio || std::chrono::duration<float>(ahora - s_lastSend).count() > 3.0f) {
+            net.SendPacket(Network::MessageType::PlayerEquipment, &eq, sizeof(eq));
+            if (cambio) REX::INFO("[F4MP] equipo enviado: {} objeto(s)", eq.count);
+            s_last = eq;
+            s_lastSend = ahora;
+        }
+    }
+
     // ---- Hilo de red: procesa mensajes, envia la posicion y sincroniza cuerpos ----
     static void NetThread()
     {
@@ -140,6 +188,14 @@ namespace F4MP
                 if (duration_cast<milliseconds>(now - lastSync).count() >= 16) {
                     lastSync = now;
                     F4SE::GetTaskInterface()->AddTask([]() { BodiesSync(); });
+                }
+
+                // Equipo: comprobar 2 veces por segundo si ha cambiado (leer el inventario
+                // es mas caro que la posicion, y la ropa no cambia tan a menudo).
+                static auto lastEquip = now;
+                if (duration_cast<milliseconds>(now - lastEquip).count() >= 500) {
+                    lastEquip = now;
+                    F4SE::GetTaskInterface()->AddTask([]() { SendEquipmentIfChanged(); });
                 }
 
                 // NPCs (host autoritativo): si soy host, difundo los NPCs cercanos ~20/s;
@@ -277,6 +333,76 @@ namespace F4MP
         ref->MarkAsDeleted();
     }
 
+    // Equipo que ya le hemos puesto a cada cuerpo (pid -> FormIDs ordenados), para tocar
+    // el inventario SOLO cuando el jugador cambia algo (no 60 veces por segundo).
+    struct BodyEquipState { std::vector<uint32_t> items; bool limpio = false; };
+    static std::unordered_map<uint32_t, BodyEquipState> g_equipState;
+
+    static void EquipForm(RE::Actor* actor, RE::TESForm* form, bool equipar)
+    {
+        auto* obj = form ? form->As<RE::TESBoundObject>() : nullptr;
+        auto* mgr = RE::ActorEquipManager::GetSingleton();
+        if (!obj || !mgr) return;
+        RE::BGSObjectInstance inst(obj, nullptr);
+        if (equipar) {
+            // Para equipar algo, el cuerpo tiene que TENERLO en el inventario: se lo damos.
+            if (!actor->inventoryList || actor->inventoryList->GetItemCount(obj) == 0)
+                actor->AddObjectToContainer(obj, nullptr, 1, nullptr, RE::ITEM_REMOVE_REASON::kNone);
+            // (actor, objeto, stack, cantidad, ranura, encolar, forzar, sonidos, aplicarYa, bloquear)
+            mgr->EquipObject(actor, inst, 0, 1, nullptr, false, true, false, true, false);
+        } else {
+            mgr->UnequipObject(actor, &inst, 1, nullptr, 0, false, true, false, true, nullptr);
+        }
+    }
+
+    // Viste al cuerpo con el equipo que manda su jugador.
+    static void ApplyEquipment(uint32_t pid, RE::Actor* actor)
+    {
+        Network::PlayerEquipmentMsg eq{};
+        if (!Network::NetworkClient::GetInstance().GetEquipment(pid, eq)) return;  // aun no llego
+        std::vector<uint32_t> nuevo(eq.items, eq.items + std::min<uint32_t>(eq.count, 32));
+        std::sort(nuevo.begin(), nuevo.end());
+
+        BodyEquipState& st = g_equipState[pid];
+        if (st.limpio && nuevo == st.items) return;          // nada nuevo: no tocar
+
+        if (!st.limpio) {
+            // Primera vez: el cuerpo es una copia de TU personaje (placeatme 7) y viene con
+            // TU ropa. Se la quitamos toda antes de ponerle la del otro jugador.
+            std::vector<RE::TESForm*> puesto;
+            if (auto* inv = actor->inventoryList) {
+                inv->rwLock.lock_read();
+                for (auto& item : inv->data) {
+                    auto* obj = item.object;
+                    if (!obj || !(obj->Is(RE::ENUM_FORM_ID::kARMO) || obj->Is(RE::ENUM_FORM_ID::kWEAP))) continue;
+                    for (auto* s = item.stackData.get(); s; s = s->nextStack.get())
+                        if (s->IsEquipped()) { puesto.push_back(obj); break; }
+                }
+                inv->rwLock.unlock_read();
+            }
+            // (Desequipamos FUERA del candado: desequipar modifica el inventario.)
+            for (auto* f : puesto) EquipForm(actor, f, false);
+            st.items.clear();
+            st.limpio = true;
+        }
+
+        // Quitar lo que ya no lleva y poner lo nuevo.
+        for (uint32_t fid : st.items)
+            if (!std::binary_search(nuevo.begin(), nuevo.end(), fid))
+                EquipForm(actor, RE::TESForm::GetFormByID(fid), false);
+        int puestos = 0, desconocidos = 0;
+        for (uint32_t fid : nuevo) {
+            if (std::binary_search(st.items.begin(), st.items.end(), fid)) continue;
+            auto* f = RE::TESForm::GetFormByID(fid);
+            if (!f) { desconocidos++; continue; }            // objeto de un mod que aqui no esta
+            EquipForm(actor, f, true);
+            puestos++;
+        }
+        REX::INFO("[F4MP] jug {}: equipo aplicado ({} nuevos, {} desconocidos, {} en total)",
+            pid, puestos, desconocidos, nuevo.size());
+        st.items = std::move(nuevo);
+    }
+
     // Se ejecuta en el hilo PRINCIPAL: crea/mueve un cuerpo por cada jugador remoto.
     static void BodiesSync()
     {
@@ -292,6 +418,7 @@ namespace F4MP
             }
             g_lastHeading.clear();
             g_animState.clear();
+            g_equipState.clear();
             return;
         }
         auto remotos = net.GetRemotePlayers();
@@ -310,6 +437,7 @@ namespace F4MP
             g_bodies.erase(pid);
             g_lastHeading.erase(pid);
             g_animState.erase(pid);
+            g_equipState.erase(pid);
             REX::INFO("[F4MP] cuerpo eliminado (jugador {} desconectado, actor {:#x})", pid, fid);
         }
 
@@ -320,6 +448,9 @@ namespace F4MP
             auto* form = RE::TESForm::GetFormByID(fid);
             auto* actor = form ? form->As<RE::Actor>() : nullptr;
             if (!actor) continue;
+
+            // Ropa y armas del jugador remoto (solo hace algo cuando cambian).
+            ApplyEquipment(pid, actor);
 
             // Una sola vez, cuando el grafo ya esta cargado, volcar sus variables.
             if (!g_graphDumped) {

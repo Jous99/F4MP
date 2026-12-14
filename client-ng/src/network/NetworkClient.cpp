@@ -92,6 +92,7 @@ void NetworkClient::Disconnect() {
         m_remotePlayers.clear();   // olvidar a los remotos: si no, quedan fantasmas
         m_remoteLastSeen.clear();
         m_remoteAppearance.clear();
+        m_remoteEquipment.clear();
         m_remoteNpcs.clear();
         m_npcLastSeen.clear();
     }
@@ -150,6 +151,7 @@ void NetworkClient::OnConnStatusChanged(SteamNetConnectionStatusChangedCallback_
                 m_remotePlayers.clear();   // olvidar a los remotos al cerrarse la conexion
                 m_remoteLastSeen.clear();
                 m_remoteAppearance.clear();
+        m_remoteEquipment.clear();
         m_remoteNpcs.clear();
         m_npcLastSeen.clear();
             }
@@ -218,6 +220,15 @@ void NetworkClient::PumpMessages() {
                             ap->playerId, ap->sex, ap->raceFormID, ap->hairColor, ap->numHeadParts);
                     }
                 }
+            } else if (header->type == MessageType::PlayerEquipment) {
+                const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
+                if (payloadSize >= sizeof(PlayerEquipmentMsg)) {
+                    const auto* eq = reinterpret_cast<const PlayerEquipmentMsg*>(payload);
+                    if (eq->playerId != m_playerId) {
+                        std::lock_guard<std::mutex> lock(m_remoteMutex);
+                        m_remoteEquipment[eq->playerId] = *eq;
+                    }
+                }
             } else if (header->type == MessageType::Disconnect) {
                 // El servidor avisa de que un jugador se fue: lo eliminamos ya, para que
                 // su cuerpo se despawnee al instante (sin esperar al timeout de 5 s).
@@ -228,6 +239,7 @@ void NetworkClient::PumpMessages() {
                     m_remotePlayers.erase(left->playerId);
                     m_remoteLastSeen.erase(left->playerId);
                     m_remoteAppearance.erase(left->playerId);
+                    m_remoteEquipment.erase(left->playerId);
                     REX::INFO("[Network] Jugador {} se desconecto: cuerpo eliminado", left->playerId);
                 }
             } else if (header->type == MessageType::NpcState) {
@@ -243,6 +255,14 @@ void NetworkClient::PumpMessages() {
         }
         msg->Release();
     }
+}
+
+bool NetworkClient::GetEquipment(uint32_t playerId, PlayerEquipmentMsg& out) {
+    std::lock_guard<std::mutex> lock(m_remoteMutex);
+    auto it = m_remoteEquipment.find(playerId);
+    if (it == m_remoteEquipment.end()) return false;
+    out = it->second;
+    return true;
 }
 
 bool NetworkClient::GetAppearance(uint32_t playerId, PlayerAppearanceMsg& out) {

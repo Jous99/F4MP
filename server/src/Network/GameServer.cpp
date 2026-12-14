@@ -273,6 +273,16 @@ void GameServer::HandlePlayerAppearance(HSteamNetConnection conn, const PlayerAp
         it->second.name.c_str(), it->second.id, mine.sex, mine.numHeadParts);
 }
 
+void GameServer::HandlePlayerEquipment(HSteamNetConnection conn, const PlayerEquipmentMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    // Como con la posicion: el playerId lo pone el servidor (anti-suplantacion) y reenviamos.
+    PlayerEquipmentMsg out = *msg;
+    out.playerId = it->second.id;
+    BroadcastMessage(MessageType::PlayerEquipment, &out, sizeof(out), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -340,6 +350,10 @@ void GameServer::ProcessMessages() {
                     break;
                 case MessageType::PlayerAppearance:
                     HandlePlayerAppearance(msg->m_conn, reinterpret_cast<const PlayerAppearanceMsg*>(payload));
+                    break;
+                case MessageType::PlayerEquipment:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerEquipmentMsg)))
+                        HandlePlayerEquipment(msg->m_conn, reinterpret_cast<const PlayerEquipmentMsg*>(payload));
                     break;
                 case MessageType::ChatMessage:
                     HandleChatMessage(msg->m_conn, reinterpret_cast<const ChatMessageMsg*>(payload));

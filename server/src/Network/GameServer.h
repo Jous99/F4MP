@@ -23,6 +23,7 @@ enum class MessageType : uint16_t {
     PlayerRotation = 11,
     PlayerAnimation = 12,
     PlayerAppearance = 13,
+    PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -80,6 +81,17 @@ struct PlayerAppearanceMsg {
     uint8_t  numHeadParts;
     uint8_t  _pad[3];
     uint32_t headParts[16];
+};
+
+// Equipo del jugador (Fase 3): FormIDs de las armas y ropa que lleva PUESTAS.
+// Son formularios "base" (TESObjectARMO / TESObjectWEAP), que coinciden entre maquinas
+// si todos tienen los mismos mods. Se reenvia cuando cambia y cada 3 s (asi tambien le
+// llega a quien se conecte tarde).
+struct PlayerEquipmentMsg {
+    uint32_t playerId;
+    uint8_t  count;          // cuantas entradas de items[] son validas
+    uint8_t  _pad[3];
+    uint32_t items[32];
 };
 
 struct ChatMessageMsg {
@@ -166,6 +178,7 @@ private:
     void HandlePlayerPosition(HSteamNetConnection conn, const PlayerPositionMsg* msg);
     void HandleNpcState(HSteamNetConnection conn, const NpcStateMsg* msg);
     void HandlePlayerAppearance(HSteamNetConnection conn, const PlayerAppearanceMsg* msg);
+    void HandlePlayerEquipment(HSteamNetConnection conn, const PlayerEquipmentMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);

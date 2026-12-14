@@ -24,6 +24,7 @@ enum class MessageType : uint16_t {
     PlayerRotation = 11,
     PlayerAnimation = 12,
     PlayerAppearance = 13,
+    PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -84,6 +85,17 @@ struct PlayerAppearanceMsg {
     uint32_t headParts[16];  // formIDs de head parts (pelo, ojos, barba, cejas...)
 };
 
+// Equipo del jugador (Fase 3): FormIDs de las armas y ropa que lleva PUESTAS.
+// Son formularios "base" (TESObjectARMO / TESObjectWEAP), que coinciden entre maquinas
+// si todos tienen los mismos mods. Se reenvia cuando cambia y cada 3 s (asi tambien le
+// llega a quien se conecte tarde).
+struct PlayerEquipmentMsg {
+    uint32_t playerId;
+    uint8_t  count;          // cuantas entradas de items[] son validas
+    uint8_t  _pad[3];
+    uint32_t items[32];
+};
+
 struct ChatMessageMsg {
     uint32_t senderId;
     char message[256];
@@ -135,6 +147,9 @@ public:
     // Apariencia recibida de un jugador remoto. Devuelve false si aun no llego.
     bool GetAppearance(uint32_t playerId, PlayerAppearanceMsg& out);
 
+    // Equipo recibido de un jugador remoto. Devuelve false si aun no llego.
+    bool GetEquipment(uint32_t playerId, PlayerEquipmentMsg& out);
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -162,6 +177,7 @@ private:
     std::unordered_map<uint32_t, PlayerPositionMsg> m_remotePlayers;
     std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_remoteLastSeen;
     std::unordered_map<uint32_t, PlayerAppearanceMsg> m_remoteAppearance;
+    std::unordered_map<uint32_t, PlayerEquipmentMsg> m_remoteEquipment;
 
     // NPCs difundidos por el host (formId -> estado) + cuando se vio cada uno.
     std::unordered_map<uint32_t, NpcStateMsg> m_remoteNpcs;
