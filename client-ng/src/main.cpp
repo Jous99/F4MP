@@ -390,6 +390,13 @@ namespace F4MP
             const bool sneakEstable = std::chrono::duration<float>(ahora - st.sneakRxSince).count() > 0.10f;
             const bool sneakObjetivo = sneakEstable ? st.sneakRx : st.sneaking;
 
+            // CLAVE (por que se levantaba): la IA del cuerpo decide cada poco si el NPC va
+            // agachado o no, y como su paquete de IA no pide sigilo, lo levantaba. "forceSneak"
+            // es el mismo interruptor que usa el comando de consola SetForceSneak: le dice a la
+            // IA "este NPC VA agachado", y entonces deja de levantarlo. Es solo un bit en el
+            // estado del actor (ActorState), asi que ponerlo cada frame no cuesta nada.
+            actor->forceSneak = sneakObjetivo ? 1 : 0;
+
             // Las VARIABLES del grafo si se ponen cada frame: solo son datos, no reinician nada.
             actor->SetGraphVariableBool("IsSneaking", sneakObjetivo);
             actor->SetGraphVariableBool("bIsSneaking", sneakObjetivo);
@@ -402,6 +409,9 @@ namespace F4MP
             } else if (actor->IsSneaking() != sneakObjetivo &&
                        std::chrono::duration<float>(ahora - st.lastSneakFix).count() > 0.5f) {
                 actor->SetSneaking(sneakObjetivo);
+                // Volver a mandar el evento: si la IA lo levanto, el grafo ya salio del
+                // estado agachado y cambiar solo la variable no lo devuelve.
+                actor->NotifyAnimationGraphImpl(sneakObjetivo ? "SneakStart" : "SneakStop");
                 st.lastSneakFix = ahora;
                 st.sneakFixes++;
             }
@@ -557,7 +567,10 @@ namespace F4MP
     {
         auto* form = RE::TESForm::GetFormByID(fid);
         auto* actor = form ? form->As<RE::Actor>() : nullptr;
-        if (actor) actor->SetGraphVariableBool("bIsSynced", false);
+        if (actor) {
+            actor->SetGraphVariableBool("bIsSynced", false);
+            actor->forceSneak = 0;               // devolverle a su IA la decision de agacharse
+        }
     }
 
     // HOST: difunde el estado de los NPCs "fijos" cercanos, identificados por FormID.
@@ -767,6 +780,7 @@ namespace F4MP
             // Sigilo: variable cada tick + estado re-afirmado + evento solo al cambiar.
             actor->SetGraphVariableBool("IsSneaking", s.isSneaking);
             actor->SetGraphVariableBool("bIsSneaking", s.isSneaking);
+            actor->forceSneak = s.isSneaking ? 1 : 0;  // que su IA no lo levante (ver cuerpos de jugador)
             if (actor->IsSneaking() != s.isSneaking) actor->SetSneaking(s.isSneaking);
 
             if (!st.animInit) {
