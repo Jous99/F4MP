@@ -1,0 +1,113 @@
+# Publica automaticamente una version de PRUEBA (pre-alfa) en GitHub Releases
+# cada vez que llega a main un cambio en el cliente o en el servidor.
+# El launcher (repo F4MP/launcher) descarga de aqui el zip F4MP-Client-*.zip.
+#
+# - Etiqueta: prealpha-<numero>  (el numero sube solo en cada ejecucion)
+# - Se marca como "pre-release" para que se vea que NO es una version estable.
+# - Se guardan solo las ultimas 15 pre-alfas; las mas viejas se borran.
+# - Tambien se puede lanzar a mano: Actions -> "Pre-release (pre-alfa)" -> Run workflow.
+
+name: Pre-release (pre-alfa)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'client-ng/src/**'
+      - 'client-ng/xmake.lua'
+      - 'server/**'
+      - '.github/workflows/prerelease.yml'
+  workflow_dispatch:
+
+# Si llegan dos pushes seguidos, cancela la compilacion vieja y publica solo la nueva.
+concurrency:
+  group: prerelease
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # para crear la etiqueta y el release
+
+env:
+  TAG: prealpha-${{ github.run_number }}
+  KEEP: 15
+
+jobs:
+  prerelease:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout (con submodulos)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Preparar MSVC (x64)
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Instalar xmake
+        uses: xmake-io/github-action-setup-xmake@v1
+        with:
+          xmake-version: latest
+
+      # ---- Cliente (obligatorio: sin el no hay release) ----
+      - name: Compilar cliente (xmake)
+        shell: cmd
+        run: |
+          cd client-ng
+          xmake f -y -m releasedbg
+          xmake -y
+
+      # ---- Servidor (opcional: si falla, se publica igual el cliente) ----
+      - name: Compilar servidor
+        id: server
+        continue-on-error: true
+        run: |
+          cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build server/build
+
+      - name: Empaquetar
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release/client, release/server, out | Out-Null
+
+          $dll = Get-ChildItem -Path client-ng/build -Recurse -Filter F4MPClient.dll | Select-Object -First 1
+          if (-not $dll) { throw "No se encontro F4MPClient.dll (fallo la compilacion del cliente)" }
+          Copy-Item $dll.FullName release/client/
+          Compress-Archive -Path release/client/* -DestinationPath "out/F4MP-Client-$env:TAG.zip" -Force
+
+          if (Test-Path server/build/F4MPServer.exe) {
+            Copy-Item server/build/F4MPServer.exe release/server/
+            Copy-Item third_party/win-x64/bin/*.dll release/server/ -ErrorAction SilentlyContinue
+            Compress-Archive -Path release/server/* -DestinationPath "out/F4MP-Server-$env:TAG.zip" -Force
+          } else {
+            Write-Warning "El servidor no compilo: este release solo lleva el cliente."
+          }
+          Get-ChildItem out
+
+      - name: Publicar pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          name: F4MP pre-alfa ${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: true
+          body: |
+            Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit ${{ github.sha }}.
+            Puede tener fallos. Instalala con el launcher de F4MP o copia F4MPClient.dll en `Fallout 4\Data\F4SE\Plugins`.
+          files: out/*.zip
+
+      - name: Borrar pre-alfas antiguas (se quedan las ultimas ${{ env.KEEP }})
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $rels = gh release list --repo $env:GITHUB_REPOSITORY --limit 200 --json tagName,createdAt | ConvertFrom-Json
+          $old = $rels | Where-Object { $_.tagName -like 'prealpha-*' } |
+                 Sort-Object createdAt -Descending | Select-Object -Skip ([int]$env:KEEP)
+          foreach ($r in $old) {
+            Write-Host "Borrando $($r.tagName)"
+            gh release delete $r.tagName --repo $env:GITHUB_REPOSITORY --yes --cleanup-tag
+          }
