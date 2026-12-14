@@ -6,7 +6,9 @@ cd /d "%~dp0"
 REM Uso:  build_client.bat           -> compila y espera una tecla al final
 REM       build_client.bat nopause   -> sin pausa (lo usa actualizar.bat)
 REM El .bat devuelve un codigo de salida: 0 = todo bien, 1 = algo fallo.
-set "RC=1"
+REM OJO: la variable NO puede llamarse "RC": CMake (que xmake usa al compilar paquetes
+REM como spdlog o abseil) lee RC como "el compilador de recursos" y falla con "RC: 1".
+set "F4MP_EXIT=1"
 set "NOPAUSE=%~1"
 
 echo ============================================
@@ -54,8 +56,13 @@ set "XLOG=%~dp0client-ng\build\ultimo_build.log"
 if not exist "%~dp0client-ng\build" mkdir "%~dp0client-ng\build"
 powershell -NoProfile -Command "xmake -y 2>&1 | Tee-Object -FilePath '%XLOG%'; exit $LASTEXITCODE"
 if errorlevel 1 goto :fail_build
-findstr /R /C:"error C[0-9]" /C:"error LNK[0-9]" "%XLOG%" >nul
-if not errorlevel 1 goto :fail_build
+REM Buscamos errores en el log con PowerShell (Select-String) y no con findstr: Tee-Object
+REM guarda el archivo en Unicode (UTF-16) y findstr no sabe leerlo.
+REM   "error C1234" / "error LNK1234" = errores del compilador / enlazador de C++
+REM   "error:" al principio de linea  = errores de xmake (p. ej. no pudo instalar un paquete)
+REM   (el (\x1b...m)* del patron se salta los codigos de color que xmake pone delante)
+powershell -NoProfile -Command "if(Select-String -LiteralPath '%XLOG%' -Pattern 'error C\d','error LNK\d','^(\x1b\[[\d;]*m)*error:' -Quiet){exit 1}else{exit 0}"
+if errorlevel 1 goto :fail_build
 
 set "DEPLOYED=NO"
 set "DLL=%GAMEDIR%\Data\F4SE\Plugins\F4MPClient.dll"
@@ -64,7 +71,9 @@ if exist "%DLL%" (
     powershell -NoProfile -Command "if((Get-Item -LiteralPath '%DLL%').LastWriteTime.Ticks -gt %START_TICKS%){exit 0}else{exit 1}"
     if not errorlevel 1 set "DEPLOYED=SI (DLL nuevo)"
 )
-set "RC=0"
+REM Si despues de compilar el DLL ni siquiera existe en el juego, algo ha fallado.
+if "%DEPLOYED%"=="NO" goto :fail_deploy
+set "F4MP_EXIT=0"
 
 echo.
 echo ============================================
@@ -127,6 +136,9 @@ echo         Define la ruta a mano antes de ejecutar, por ejemplo:
 echo             set XSE_FO4_GAME_PATH=D:\SteamLibrary\steamapps\common\Fallout 4
 echo         y vuelve a lanzar este .bat.
 goto :end
+:fail_deploy
+echo [ERROR] Compilo, pero el DLL NO esta en "%GAMEDIR%\Data\F4SE\Plugins".
+goto :end
 :fail_build
 echo [ERROR] Fallo la compilacion. Revisa el texto de arriba
 echo         (busca lineas con "error C" o "error LNK").
@@ -135,5 +147,5 @@ goto :end
 :end
 echo.
 if /i not "%NOPAUSE%"=="nopause" pause
-REM "endlocal & exit" en la misma linea: asi RC se lee ANTES de que endlocal lo borre.
-endlocal & exit /b %RC%
+REM "endlocal & exit" en la misma linea: asi F4MP_EXIT se lee ANTES de que endlocal lo borre.
+endlocal & exit /b %F4MP_EXIT%
