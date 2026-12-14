@@ -483,6 +483,8 @@ namespace F4MP
         bool sprinting = false;
         bool sneaking = false;
         bool animInit = false;      // ya hemos fijado el estado inicial?
+        // --- muerte ---
+        bool dead = false;          // el host dijo que esta muerto y ya lo matamos aqui
     };
     static std::unordered_map<uint32_t, NpcDriveState> g_drivenNpcs;
 
@@ -554,7 +556,9 @@ namespace F4MP
             msg.speed = speed;
             msg.isMoving = speed > 10.0f;
             msg.isSneaking = actor->IsSneaking();
-            msg.isDead = false;                        // muerte: mas adelante
+            // Muerte: el campo isDead ya existia en el struct, asi que NO hace falta
+            // recompilar el servidor (solo reenvia los bytes tal cual).
+            msg.isDead = actor->IsDead(false);
             net.SendPacket(Network::MessageType::NpcState, &msg, sizeof(msg));
             count++;
             return RE::BSContainer::ForEachResult::kContinue;
@@ -604,6 +608,36 @@ namespace F4MP
                 REX::INFO("[F4MP] NPC {:#x} tomado (conducido por el host)", fid);
             }
             NpcDriveState& st = g_drivenNpcs[fid];     // lo crea si no existia
+
+            // ---- MUERTE (host autoritativo) ----
+            // Si el host dice que el NPC esta muerto, lo matamos aqui UNA vez y dejamos de
+            // conducirlo: un cadaver lo mueve la fisica (ragdoll). Si siguieramos haciendo
+            // SetPosition cada tick, el cuerpo flotaria de pie o temblaria.
+            if (s.isDead) {
+                if (!st.dead) {
+                    st.dead = true;
+                    ReleaseNpcAnim(fid);               // quitar bIsSynced antes de morir
+                    if (!actor->IsDead(false)) {
+                        // KillImpl(atacante, danio, enviarEvento, ragdollInstantaneo):
+                        // sin atacante (nullptr) porque lo mato el mundo del host, y con
+                        // evento para que el juego haga lo normal (loot, misiones, etc.).
+                        actor->KillImpl(nullptr, 0.0f, true, false);
+                        REX::INFO("[F4MP] NPC {:#x} muerto (lo mato el host)", fid);
+                    }
+                }
+                continue;                              // a un muerto no se le conduce
+            }
+            // Caso raro: el host lo tiene VIVO pero aqui esta muerto (lo mataste tu, que no
+            // eres host). Aun no mandamos el danio al host (siguiente paso), asi que solo lo
+            // dejamos quieto en vez de arrastrar un cadaver por el suelo.
+            if (actor->IsDead(false)) {
+                if (!st.dead) {
+                    st.dead = true;
+                    ReleaseNpcAnim(fid);
+                    REX::WARN("[F4MP] NPC {:#x} muerto aqui pero vivo en el host (desincronizado)", fid);
+                }
+                continue;
+            }
 
             // ---- PREDICCION entre paquetes ----
             // El host manda ~20 posiciones/s pero nosotros dibujamos ~60 veces/s. Si solo
