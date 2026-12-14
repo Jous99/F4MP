@@ -3,7 +3,7 @@
 # El launcher (repo F4MP/launcher) descarga de aqui el zip F4MP-Client-*.zip.
 #
 # - Etiqueta: prealpha-<numero>  (el numero sube solo en cada ejecucion)
-# - Se marca como "pre-release" para que se vea que NO es una version estable.
+# - Se publica como release normal (latest) para que el launcher lo detecte; el nombre indica que es pre-alfa.
 # - Se guardan solo las ultimas 15 pre-alfas; las mas viejas se borran.
 # - Tambien compila y adjunta F4MP-Launcher.exe (repo F4MP/launcher).
 # - Tambien se puede lanzar a mano: Actions -> "Pre-release (pre-alfa)" -> Run workflow.
@@ -104,13 +104,14 @@ jobs:
           Copy-Item launcher-src/bin/F4MP-Launcher.exe out/
           Get-ChildItem out
 
-      - name: Publicar pre-release
+      - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           name: F4MP pre-alfa ${{ github.run_number }}
-          prerelease: true
+          prerelease: false
+          make_latest: true
           generate_release_notes: true
           body: |
             Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit ${{ github.sha }}.
