@@ -327,6 +327,14 @@ void GameServer::HandleWorldItem(HSteamNetConnection conn, const WorldItemMsg* m
     BroadcastMessage(MessageType::WorldItem, &out, sizeof(out), it->second.id);
 }
 
+void GameServer::HandleQuestStage(HSteamNetConnection conn, const QuestStageMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    // Lo manda el host: el servidor solo lo reenvia al resto.
+    BroadcastMessage(MessageType::QuestStage, msg, sizeof(QuestStageMsg), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -415,6 +423,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::WorldItem:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldItemMsg)))
                         HandleWorldItem(msg->m_conn, reinterpret_cast<const WorldItemMsg*>(payload));
+                    break;
+                case MessageType::QuestStage:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(QuestStageMsg)))
+                        HandleQuestStage(msg->m_conn, reinterpret_cast<const QuestStageMsg*>(payload));
                     break;
                 case MessageType::WorldState:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))

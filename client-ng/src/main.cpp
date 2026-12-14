@@ -165,6 +165,58 @@ namespace F4MP
 
     // ================= MUNDO: hora y clima (host autoritativo) =================
     // HOST: manda su hora y su clima.
+    // ================= MISIONES (host autoritativo) =================
+    // El juego no nos da un evento facil de "cambio de etapa", asi que el host REVISA sus
+    // misiones una vez por segundo y manda las que han cambiado de etapa desde la ultima
+    // vez. Cada 15 s las manda TODAS otra vez, para que un jugador que acaba de entrar
+    // se ponga al dia. Solo misiones "de verdad" (principal, facciones, secundarias, DLC):
+    // las de tipo "ninguno" son misiones internas del juego (IA, escenas...) y no hay que
+    // tocarlas.
+    static std::unordered_map<uint32_t, uint16_t> g_questSent;   // host: questId -> etapa ya enviada
+
+    static void BroadcastQuests()
+    {
+        auto& net = Network::NetworkClient::GetInstance();
+        if (!net.IsConnected() || !g_isHost) { g_questSent.clear(); return; }
+        (void)net.PopQuestStages();          // soy host: las de otros no me mandan
+        static int s_tick = 0;
+        const bool todas = (++s_tick % 15) == 0;
+        auto* dh = RE::TESDataHandler::GetSingleton();
+        if (!dh) return;
+        for (auto* q : dh->GetFormArray<RE::TESQuest>()) {
+            if (!q || q->data.questType == 0 || q->currentStage == 0) continue;
+            const uint32_t id = q->GetFormID();
+            if (id >= 0xFF000000) continue;
+            auto it = g_questSent.find(id);
+            if (!todas && it != g_questSent.end() && it->second == q->currentStage) continue;
+            if (it == g_questSent.end() || it->second != q->currentStage)
+                REX::INFO("[F4MP] mision {:#x} -> etapa {} (la mando)", id, q->currentStage);
+            g_questSent[id] = q->currentStage;
+            Network::QuestStageMsg m{};
+            m.questId = id;
+            m.stage = q->currentStage;
+            net.SendPacket(Network::MessageType::QuestStage, &m, sizeof(m));
+        }
+    }
+
+    // CLIENTE: avanza mis misiones hasta la etapa del host. Solo hacia DELANTE: si yo ya
+    // voy por una etapa igual o mayor no la toco (volver atras rompe los scripts).
+    static void ApplyQuests()
+    {
+        auto& net = Network::NetworkClient::GetInstance();
+        for (const auto& m : net.PopQuestStages()) {
+            auto* f = RE::TESForm::GetFormByID(m.questId);
+            auto* q = f ? f->As<RE::TESQuest>() : nullptr;
+            if (!q || q->currentStage >= m.stage) continue;
+            // SetStage hace lo mismo que el comando de consola "setstage": ejecuta el
+            // script de esa etapa (dialogos, objetos, marcadores...) como si la hubieras
+            // alcanzado tu.
+            const uint16_t antes = q->currentStage;
+            const bool ok = q->SetStage(m.stage);
+            REX::INFO("[F4MP] mision {:#x}: etapa {} -> {} ({})", m.questId, antes, m.stage, ok ? "ok" : "rechazada");
+        }
+    }
+
     static void BroadcastWorldState()
     {
         auto& net = Network::NetworkClient::GetInstance();
@@ -324,7 +376,8 @@ namespace F4MP
                 if (duration_cast<milliseconds>(now - lastWorld).count() >= 1000) {
                     lastWorld = now;
                     F4SE::GetTaskInterface()->AddTask([]() {
-                        if (g_isHost) BroadcastWorldState(); else ApplyWorldState();
+                        if (g_isHost) { BroadcastWorldState(); BroadcastQuests(); }
+                        else { ApplyWorldState(); ApplyQuests(); g_questSent.clear(); }
                     });
                 }
 

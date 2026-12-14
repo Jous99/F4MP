@@ -30,6 +30,7 @@ enum class MessageType : uint16_t {
     PlayerDamage = 18,      // un NPC hirio al cuerpo de un jugador en otra maquina
     WorldItem = 19,         // un jugador cogio un objeto del mundo o movio cosas de un contenedor
     ChatMessage = 20,
+    QuestStage = 21,        // el host difunde la etapa de una mision
     DamageDealt = 30,
     EntitySpawn = 40,
     EntityState = 41,
@@ -161,6 +162,14 @@ struct PlayerDamageMsg {
 //  kind 1 = cogio del suelo el objeto del mundo refId -> los demas lo ocultan (Disable).
 //  kind 2 = saco (count < 0) o metio (count > 0) baseId en el contenedor refId
 //           (cofre, cadaver...) -> los demas hacen lo mismo en SU copia del contenedor.
+// Etapa de una mision en el juego del HOST. Las misiones son del host: los demas
+// avanzan su copia de la mision hasta esa etapa (SetStage).
+struct QuestStageMsg {
+    uint32_t questId;        // FormID de la mision
+    uint16_t stage;          // etapa actual en el host
+    uint16_t _pad;
+};
+
 enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2 };
 struct WorldItemMsg {
     uint32_t playerId;
@@ -243,6 +252,7 @@ private:
     void HandleNpcDamage(HSteamNetConnection conn, const NpcDamageMsg* msg);
     void HandlePlayerDamage(HSteamNetConnection conn, const PlayerDamageMsg* msg);
     void HandleWorldItem(HSteamNetConnection conn, const WorldItemMsg* msg);
+    void HandleQuestStage(HSteamNetConnection conn, const QuestStageMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);
