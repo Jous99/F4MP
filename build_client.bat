@@ -3,6 +3,12 @@ setlocal enabledelayedexpansion
 title F4MP - Compilar Cliente (client-ng)
 cd /d "%~dp0"
 
+REM Uso:  build_client.bat           -> compila y espera una tecla al final
+REM       build_client.bat nopause   -> sin pausa (lo usa actualizar.bat)
+REM El .bat devuelve un codigo de salida: 0 = todo bien, 1 = algo fallo.
+set "RC=1"
+set "NOPAUSE=%~1"
+
 echo ============================================
 echo   F4MP - Compilando CLIENTE  [client-ng / plugin F4SE]
 echo ============================================
@@ -36,13 +42,29 @@ echo Configurando (modo releasedbg)...
 xmake f -m releasedbg -y
 if errorlevel 1 goto :fail_build
 
+REM Apuntamos la hora ANTES de compilar para luego comprobar si el DLL del juego es nuevo
+REM (antes "Desplegado: SI" solo miraba si EXISTIA, aunque fuera el DLL viejo).
+for /f "usebackq delims=" %%t in (`powershell -NoProfile -Command "[DateTime]::Now.Ticks"`) do set "START_TICKS=%%t"
+
 echo.
 echo Compilando... (la primera vez baja y compila CommonLibF4 + GNS, tarda)
-xmake -y
+REM Tee-Object = muestra la salida en pantalla Y la guarda en un archivo, para poder
+REM buscar despues "error C..." aunque xmake diga que ha ido bien.
+set "XLOG=%~dp0client-ng\build\ultimo_build.log"
+if not exist "%~dp0client-ng\build" mkdir "%~dp0client-ng\build"
+powershell -NoProfile -Command "xmake -y 2>&1 | Tee-Object -FilePath '%XLOG%'; exit $LASTEXITCODE"
 if errorlevel 1 goto :fail_build
+findstr /R /C:"error C[0-9]" /C:"error LNK[0-9]" "%XLOG%" >nul
+if not errorlevel 1 goto :fail_build
 
 set "DEPLOYED=NO"
-if exist "%GAMEDIR%\Data\F4SE\Plugins\F4MPClient.dll" set "DEPLOYED=SI"
+set "DLL=%GAMEDIR%\Data\F4SE\Plugins\F4MPClient.dll"
+if exist "%DLL%" (
+    set "DEPLOYED=SI, pero es el DLL VIEJO (no habia cambios que compilar?)"
+    powershell -NoProfile -Command "if((Get-Item -LiteralPath '%DLL%').LastWriteTime.Ticks -gt %START_TICKS%){exit 0}else{exit 1}"
+    if not errorlevel 1 set "DEPLOYED=SI (DLL nuevo)"
+)
+set "RC=0"
 
 echo.
 echo ============================================
@@ -106,10 +128,12 @@ echo             set XSE_FO4_GAME_PATH=D:\SteamLibrary\steamapps\common\Fallout 
 echo         y vuelve a lanzar este .bat.
 goto :end
 :fail_build
-echo [ERROR] Fallo la compilacion. Revisa el texto de arriba.
+echo [ERROR] Fallo la compilacion. Revisa el texto de arriba
+echo         (busca lineas con "error C" o "error LNK").
 goto :end
 
 :end
 echo.
-pause
-endlocal
+if /i not "%NOPAUSE%"=="nopause" pause
+REM "endlocal & exit" en la misma linea: asi RC se lee ANTES de que endlocal lo borre.
+endlocal & exit /b %RC%
