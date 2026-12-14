@@ -10,7 +10,7 @@
 ![Game](https://img.shields.io/badge/Fallout%204-1.10.980%2B%20%7C%201.11.x-2b5d34)
 ![Client](https://img.shields.io/badge/client-F4SE%20%2B%20CommonLibF4-blue)
 ![Server](https://img.shields.io/badge/server-Windows%20%7C%20Linux%20%7C%20Docker-informational)
-![License](https://img.shields.io/badge/license-Unlicense-lightgrey)
+![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
 
 [English](#english) · [Español](#español)
 
@@ -144,7 +144,14 @@ See [`server/README.md`](server/README.md).
 
 ## License
 
-Released into the public domain under the [Unlicense](LICENSE), like the original F4MP.
+F4MP is licensed under [GPL-3.0-or-later](LICENSE) with the [Modding Exception and GPL-3.0 Linking Exception](EXCEPTIONS),
+the same terms as [CommonLibF4](https://github.com/libxse/commonlibf4), which the client links against.
+
+In short: you can use, modify and share F4MP freely, but if you distribute a modified version you must publish its
+source code under the same license. The exceptions allow F4MP to work with Fallout 4 and with mods or libraries under
+other licenses.
+
+The original F4MP code was released into the public domain (Unlicense), which allows this relicensing.
 
 ## Credits
 
@@ -290,7 +297,14 @@ Ver [`server/README.md`](server/README.md).
 
 ## Licencia
 
-Dominio público bajo la [Unlicense](LICENSE), igual que el F4MP original.
+F4MP se distribuye bajo [GPL-3.0-or-later](LICENSE) con la [Modding Exception y la GPL-3.0 Linking Exception](EXCEPTIONS),
+los mismos términos que [CommonLibF4](https://github.com/libxse/commonlibf4), con la que se enlaza el cliente.
+
+En resumen: puedes usar, modificar y compartir F4MP libremente, pero si distribuyes una versión modificada debes
+publicar su código fuente con la misma licencia. Las excepciones permiten que F4MP funcione con Fallout 4 y con mods
+o librerías que usen otras licencias.
+
+El código original de F4MP era de dominio público (Unlicense), lo que permite este cambio de licencia.
 
 ## Créditos
 
