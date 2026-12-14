@@ -1,180 +1,297 @@
 <!-- Language: English (top) · Español (below) -->
-<!-- Idioma: English (arriba) · Español (abajo) -->
+
+<div align="center">
 
 # F4MP — Fallout 4 Multiplayer
 
-*[English](#english) · [Español](#español)*
+**A multiplayer mod for Fallout 4 Next-Gen & Anniversary Edition, built as an F4SE plugin on CommonLibF4.**
+
+![Status](https://img.shields.io/badge/status-pre--alpha-orange)
+![Game](https://img.shields.io/badge/Fallout%204-1.10.980%2B%20%7C%201.11.x-2b5d34)
+![Client](https://img.shields.io/badge/client-F4SE%20%2B%20CommonLibF4-blue)
+![Server](https://img.shields.io/badge/server-Windows%20%7C%20Linux%20%7C%20Docker-informational)
+![License](https://img.shields.io/badge/license-Unlicense-lightgrey)
+
+[English](#english) · [Español](#español)
+
+</div>
+
+---
 
 <a name="english"></a>
 
-A multiplayer mod for **Fallout 4**, revived and ported to work with **Next-Gen (1.10.980+)** and **Anniversary Edition (1.11.x)**.
+## Overview
 
-> The original project was deprecated in 2021. This is a revived and improved version.
+F4MP brings multiplayer to Fallout 4. It is a ground-up revival of the original F4MP project (abandoned in 2021),
+rewritten for the current game versions.
 
-## Project status
+The long-term goal is two modes on one foundation:
 
-🟢 **Working (early), not yet a full multiplayer experience.** The mod loads in Fallout 4 via F4SE, connects to a dedicated server, syncs your position, and renders other players as **actual in-world bodies (NPCs) that move, interpolate smoothly, and face where the player is looking** — validated with two real clients. The bodies are currently placeholder Protectrons; a human/passive body is the next step.
+- **Co-op** — a small group sharing one world and one story.
+- **Free-roam** — a persistent world on a dedicated host, in the spirit of NV:MP.
 
-The client was rebuilt on **CommonLibF4** (see [`client-ng/`](client-ng/)) after the original pattern-scanning approach proved unreliable for locating the player. The old injected/ASI client (`client/`) is deprecated.
+> [!WARNING]
+> F4MP is in **early development**. It is playable for testing, but it is not yet a complete multiplayer experience.
+> Expect bugs, and keep backups of your saves.
 
-See **[CHECKLIST.md](CHECKLIST.md)** for the full roadmap.
+## Features
 
-| Area | State |
-|------|-------|
-| Client loads via F4SE (CommonLibF4) | ✅ Working |
-| In-game menu (F4SE Menu Framework) | ✅ Working |
-| Connect to server + handshake | ✅ Working |
-| Read & send local player position | ✅ Working |
-| Receive other players + in-world markers | ✅ Working |
-| Spawn actual player bodies (NPCs) | ✅ Working (placeholder Protectron) |
-| Smooth interpolation + look-direction rotation | ✅ Working |
-| Cleanup body on player disconnect | ✅ Working |
-| Human / passive body (not a hostile robot) | 🟡 In progress |
-| Server (poll groups, admin console, chat/pos relay) | ✅ Working |
-| Test simulator (`F4MPSim`) | ✅ Working |
+| Area | Status |
+|------|--------|
+| Loads as an F4SE plugin (CommonLibF4, version-independent) | ✅ |
+| In-game menu (F4SE Menu Framework, key `]`) | ✅ |
+| Dedicated relay server (Windows, Linux, Docker) with admin console and master-server heartbeat | ✅ |
+| Remote players rendered as in-world bodies with smooth interpolation | ✅ |
+| Player animation sync: walk, run, sprint, sneak, jump, weapon drawn | ✅ |
+| Clean disconnect handling | ✅ |
+| NPC sync, host-authoritative: position and animation | ✅ |
+| NPC death sync | 🟡 Testing |
+| NPC health and damage | ⬜ |
+| Per-player appearance | ⬜ |
+| Equipment, weapons and combat | ⬜ |
+| Quest sync and dedicated host | ⬜ |
 
-## Requirements
+The full plan lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-### Client (`client-ng/`) — to play
+## Installation (players)
 
-- **Fallout 4** Next-Gen (1.10.980+) or Anniversary (1.11.x). Game Pass / Microsoft Store won't work (no F4SE).
+**Requirements:** Fallout 4 **Next-Gen (1.10.980+)** or **Anniversary (1.11.x)** on Steam.
+Game Pass / Microsoft Store versions are not supported, because F4SE does not run on them.
 
-**Required mods** (install in this order):
+Install these mods in order:
 
-| Mod | What for | Where |
-|-----|----------|-------|
-| **F4SE** (Fallout 4 Script Extender) | Loads the plugin. Launch the game with `f4se_loader.exe`. | https://f4se.silverlock.org |
-| **Address Library for F4SE** | Game addresses (drop the `.bin` for your version into `Data\F4SE\Plugins\`). | https://www.nexusmods.com/fallout4/mods/47327 |
-| **F4SE Menu Framework** | Draws the in-game menu (key `]`). | https://www.nexusmods.com/fallout4/mods/105090 |
-| **F4MP** (this mod) | `F4MPClient.dll` → `Data\F4SE\Plugins\`. Runtime DLLs → next to `Fallout4.exe`. | Actions / Releases |
+| Mod | Purpose | Link |
+|-----|---------|------|
+| F4SE | Loads the plugin. Start the game with `f4se_loader.exe`. | [f4se.silverlock.org](https://f4se.silverlock.org) |
+| Address Library for F4SE | Game addresses for your exact version. | [Nexus Mods](https://www.nexusmods.com/fallout4/mods/47327) |
+| F4SE Menu Framework | Draws the in-game menu. | [Nexus Mods](https://www.nexusmods.com/fallout4/mods/105090) |
+| **F4MP** | `F4MPClient.dll` → `Data\F4SE\Plugins\`; runtime DLLs next to `Fallout4.exe`. | Releases |
 
-> Download F4SE for your **exact** game version, and the matching Address Library.
+> [!IMPORTANT]
+> Every player must run the **same game version**, the **same F4MP build** and the **same load order**.
+> NPCs are matched between machines by FormID, and different mods change those IDs.
 
-### Client — to build
+**Playing:** start the server, launch the game with `f4se_loader.exe`, load a save, press `]` and connect.
 
-- **Visual Studio 2022** with "Desktop development with C++".
-- **xmake** (`winget install xmake`).
-- The **CommonLibF4** submodule (`git submodule update --init --recursive`).
-- Optional `XSE_FO4_GAME_PATH` to auto-deploy to the game. See [`client-ng/SETUP.md`](client-ng/SETUP.md).
+## Building from source
 
-### Server (`server/`) — to run
+### Client (`client-ng/`)
 
-- **Windows or Linux**. On Windows, keep the runtime DLLs next to the `.exe` (bundled in the build / artifact).
-- A `config.json` (created on first run): ip, port, `player-limit`, `server-name`, `master-server`, `tick-rate`.
+Requirements: **Visual Studio 2022** ("Desktop development with C++") and **xmake** (`winget install xmake`).
 
-### Server — to build
+```bat
+git clone --recursive <repo-url>
+build_client.bat
+```
 
-- **Windows**: **Visual Studio 2022** with C++ and **CMake**. Dependencies vendored in `third_party/win-x64/` — **no vcpkg needed**. Double-click `build_server.bat`.
-- **Linux**: CMake + C++17 and `libgamenetworkingsockets-dev libspdlog-dev libcurl4-openssl-dev`. Run `./build_server_linux.sh`. See [`server/README.md`](server/README.md).
+`build_client.bat` finds Visual Studio and your Fallout 4 install automatically, compiles the plugin and deploys it
+to `Data\F4SE\Plugins\`. It reports a failure if the compiler output contains errors, and tells you whether the
+deployed DLL is actually new. Full guide: [`client-ng/SETUP.md`](client-ng/SETUP.md).
+
+**Keeping a second PC in sync:** double-click `actualizar.bat`. It checks the game is closed, runs `git pull`,
+updates the submodules, then builds and installs the client.
+
+### Server (`server/`)
+
+| Platform | Steps |
+|----------|-------|
+| Windows | Visual Studio 2022 with C++ and CMake. Dependencies are vendored in `third_party/win-x64/`. Run `build_server.bat`. |
+| Linux | CMake, a C++17 compiler and `libgamenetworkingsockets-dev libspdlog-dev libcurl4-openssl-dev`. Run `./build_server_linux.sh`. |
+| Docker | `docker compose up -d` (exposes `7779/udp`). |
+
+On first run the server creates `config.json` (IP, port, `player-limit`, `server-name`, `master-server`, `tick-rate`).
+See [`server/README.md`](server/README.md).
+
+> [!NOTE]
+> Network structs are duplicated in `client-ng/src/network/NetworkClient.h` and the server. If you change one,
+> change both and rebuild **client and server**.
 
 ## Architecture
 
-**Client (`client-ng/`)** — an **F4SE plugin** built on **CommonLibF4**, so it reads the game version-independently (no pattern scanning). It reads your position, sends it to the server ~20×/s from a network thread, receives the others', and spawns/moves a body per remote player. The in-game UI is drawn by **F4SE Menu Framework**.
+```
+  Player A (Fallout 4 + F4MP plugin)            Player B (Fallout 4 + F4MP plugin)
+            │                                              │
+            │        UDP 7779 · GameNetworkingSockets      │
+            └──────────────►  F4MP Server  ◄───────────────┘
+                         (relay, no game engine)
+```
 
-**Server** — standalone executable using GameNetworkingSockets; opens a listen socket, tracks connected clients, and relays messages (positions, chat) between them.
+- **Client** — an F4SE plugin inside each player's game. It reads and drives the game through CommonLibF4 and
+  talks to the network. Remote players are spawned bodies moved with interpolated `SetPosition`. Their animation is
+  driven by setting `bIsSynced` on the animation graph, so the graph honors the speed and state we give it.
+- **Server** — a lightweight relay. It tracks connections and forwards messages; it does not simulate anything.
+- **Host-authoritative world** — because the server has no game engine, one client (the host) is the source of
+  truth for NPCs. Other clients find the **same NPC in their own world by FormID** and drive it to the host's
+  state. This avoids duplicate NPCs.
+- **Protocol** — binary messages: `[type(2) | size(4) | timestamp(8)][payload]`.
 
-**Protocol** — binary messages: `[MessageHeader: type(2) + size(4) + timestamp(8)][Payload]`. Types: `ConnectionRequest`, `ConnectionAccepted`, `PlayerPosition`, `ChatMessage`, `DamageDealt`, …
+## Repository layout
+
+| Path | Contents |
+|------|----------|
+| `client-ng/` | Active client (F4SE plugin, xmake). CommonLibF4 is a submodule in `client-ng/lib/`. |
+| `server/` | Dedicated relay server (CMake + Ninja). |
+| `tools/simulator/` | Bot simulator for testing without the game. |
+| `docs/` | Roadmap, checklist and notes. |
+| `client/` | Legacy client (deprecated, kept for reference). |
 
 ## Known limitations
 
-- Bodies are placeholder Protectrons (can be hostile). Human/passive body pending.
-- No animation, inventory or quest synchronization yet.
+- Every remote player currently uses your own character's appearance.
+- No inventory, equipment, combat or quest sync yet.
 - No anti-cheat.
 
 ## License
 
-Original F4MP code: Public Domain (Unlicense). This port keeps the same license. See `LICENSE`.
+Released into the public domain under the [Unlicense](LICENSE), like the original F4MP.
 
 ## Credits
 
-Original F4MP team (Alin Octavian, Benjamin Kyd) · CommonLibF4 (libxse) · F4SE Menu Framework (DCCStudios) · Valve GameNetworkingSockets · spdlog (gabime) · nlohmann/json.
+Original F4MP team (Alin Octavian, Benjamin Kyd) · [CommonLibF4](https://github.com/libxse/commonlibf4) (libxse) ·
+F4SE Menu Framework (DCCStudios) · [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) (Valve) ·
+[spdlog](https://github.com/gabime/spdlog) · [nlohmann/json](https://github.com/nlohmann/json).
 
 ---
 
 <a name="español"></a>
 
-# F4MP — Fallout 4 Multiplayer (Español)
+<div align="center">
 
-*[English](#english) · [Español](#español)*
+# F4MP — Fallout 4 Multijugador
 
-Un mod multijugador para **Fallout 4**, resucitado y portado a **Next-Gen (1.10.980+)** y **Anniversary Edition (1.11.x)**.
+**Un mod multijugador para Fallout 4 Next-Gen y Anniversary Edition, hecho como plugin de F4SE sobre CommonLibF4.**
 
-> El proyecto original se abandonó en 2021. Esta es una versión resucitada y mejorada.
+[English](#english) · [Español](#español)
 
-## Estado del proyecto
+</div>
 
-🟢 **Funciona (fase temprana), aún no es multijugador completo.** El mod carga en Fallout 4 por F4SE, se conecta a un servidor dedicado, sincroniza tu posición y muestra a los demás jugadores como **cuerpos (NPC) reales en el mundo que se mueven, se interpolan de forma suave y miran hacia donde mira el jugador** — validado con dos clientes reales. Los cuerpos son Protectrons de prueba; el siguiente paso es un cuerpo humano/pasivo.
+## Descripción
 
-El cliente se reescribió sobre **CommonLibF4** (ver [`client-ng/`](client-ng/)) tras comprobar que el pattern scanning original no localizaba bien al jugador. El cliente antiguo por inyección/ASI (`client/`) está en desuso.
+F4MP añade multijugador a Fallout 4. Es una reconstrucción desde cero del F4MP original (abandonado en 2021),
+reescrita para las versiones actuales del juego.
 
-Consulta **[CHECKLIST.md](CHECKLIST.md)** para la hoja de ruta completa.
+El objetivo a largo plazo son dos modos sobre la misma base:
+
+- **Co-op**: un grupo pequeño que comparte mundo e historia.
+- **Mundo libre**: un mundo persistente en un host dedicado, al estilo de NV:MP.
+
+> [!WARNING]
+> F4MP está en **desarrollo temprano**. Se puede jugar para probar, pero todavía no es una experiencia
+> multijugador completa. Habrá fallos: haz copia de tus partidas.
+
+## Funcionalidades
 
 | Área | Estado |
 |------|--------|
-| El cliente carga por F4SE (CommonLibF4) | ✅ Hecho |
-| Menú in-game (F4SE Menu Framework) | ✅ Hecho |
-| Conectar al servidor + handshake | ✅ Hecho |
-| Leer y enviar la posición del jugador local | ✅ Hecho |
-| Recibir a los demás + marcadores en el mundo | ✅ Hecho |
-| Spawnear cuerpos (NPC) de jugador | ✅ Hecho (Protectron de prueba) |
-| Interpolación suave + rotación hacia la vista | ✅ Hecho |
-| Eliminar el cuerpo al desconectar el jugador | ✅ Hecho |
-| Cuerpo humano/pasivo (no un robot hostil) | 🟡 En progreso |
-| Servidor (poll groups, consola admin, relay chat/pos) | ✅ Hecho |
-| Simulador de prueba (`F4MPSim`) | ✅ Hecho |
+| Carga como plugin de F4SE (CommonLibF4, independiente de la versión) | ✅ |
+| Menú in-game (F4SE Menu Framework, tecla `]`) | ✅ |
+| Servidor relay dedicado (Windows, Linux, Docker) con consola de administración y heartbeat al master server | ✅ |
+| Jugadores remotos como cuerpos en el mundo, con interpolación suave | ✅ |
+| Animaciones de jugador: andar, correr, sprint, sigilo, saltar, arma en mano | ✅ |
+| Desconexión limpia | ✅ |
+| Sync de NPCs, host autoritativo: posición y animación | ✅ |
+| Sync de muerte de NPCs | 🟡 En pruebas |
+| Vida y daño de NPCs | ⬜ |
+| Apariencia de cada jugador | ⬜ |
+| Equipo, armas y combate | ⬜ |
+| Sync de misiones y host dedicado | ⬜ |
 
-## Requisitos
+El plan completo está en [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-### Cliente (`client-ng/`) — para jugar
+## Instalación (jugadores)
 
-- **Fallout 4** Next-Gen (1.10.980+) o Anniversary (1.11.x). No sirve Game Pass / Microsoft Store (sin F4SE).
+**Requisitos:** Fallout 4 **Next-Gen (1.10.980+)** o **Anniversary (1.11.x)** en Steam.
+Las versiones de Game Pass / Microsoft Store no sirven, porque F4SE no funciona en ellas.
 
-**Mods necesarios** (instalar en este orden):
+Instala estos mods en este orden:
 
-| Mod | Para qué | Dónde |
-|-----|----------|-------|
-| **F4SE** (Fallout 4 Script Extender) | Carga el plugin. Arranca el juego con `f4se_loader.exe`. | https://f4se.silverlock.org |
-| **Address Library for F4SE** | Direcciones del juego (el `.bin` de tu versión → `Data\F4SE\Plugins\`). | https://www.nexusmods.com/fallout4/mods/47327 |
-| **F4SE Menu Framework** | Dibuja el menú in-game (tecla `]`). | https://www.nexusmods.com/fallout4/mods/105090 |
-| **F4MP** (este mod) | `F4MPClient.dll` → `Data\F4SE\Plugins\`. DLLs de runtime → junto a `Fallout4.exe`. | Actions / Releases |
+| Mod | Para qué | Enlace |
+|-----|----------|--------|
+| F4SE | Carga el plugin. Arranca el juego con `f4se_loader.exe`. | [f4se.silverlock.org](https://f4se.silverlock.org) |
+| Address Library for F4SE | Direcciones del juego para tu versión exacta. | [Nexus Mods](https://www.nexusmods.com/fallout4/mods/47327) |
+| F4SE Menu Framework | Dibuja el menú in-game. | [Nexus Mods](https://www.nexusmods.com/fallout4/mods/105090) |
+| **F4MP** | `F4MPClient.dll` → `Data\F4SE\Plugins\`; DLLs de runtime junto a `Fallout4.exe`. | Releases |
 
-> Descarga F4SE de tu **versión exacta**, y el Address Library a juego con esa versión.
+> [!IMPORTANT]
+> Todos los jugadores deben tener la **misma versión del juego**, el **mismo build de F4MP** y los **mismos mods**.
+> Los NPCs se emparejan entre máquinas por FormID, y otros mods cambian esos IDs.
 
-### Cliente — compilar
+**Para jugar:** arranca el servidor, abre el juego con `f4se_loader.exe`, carga una partida, pulsa `]` y conéctate.
 
-- **Visual Studio 2022** con "Desarrollo para el escritorio con C++".
-- **xmake** (`winget install xmake`).
-- El submódulo **CommonLibF4** (`git submodule update --init --recursive`).
-- Variable opcional `XSE_FO4_GAME_PATH` para desplegar al juego. Ver [`client-ng/SETUP.md`](client-ng/SETUP.md).
+## Compilar desde el código
 
-### Servidor (`server/`) — ejecutar
+### Cliente (`client-ng/`)
 
-- **Windows o Linux**. En Windows, junto al `.exe` los DLLs de runtime (van incluidos en el build / artifact).
-- Un `config.json` (se crea la primera vez): ip, puerto, `player-limit`, `server-name`, `master-server`, `tick-rate`.
+Requisitos: **Visual Studio 2022** ("Desarrollo para el escritorio con C++") y **xmake** (`winget install xmake`).
 
-### Servidor — compilar
+```bat
+git clone --recursive <url-del-repo>
+build_client.bat
+```
 
-- **Windows**: **Visual Studio 2022** con C++ y **CMake**. Dependencias ya incluidas en `third_party/win-x64/` — **no hace falta vcpkg**. Doble clic en `build_server.bat`.
-- **Linux**: CMake + C++17 y `libgamenetworkingsockets-dev libspdlog-dev libcurl4-openssl-dev`. Ejecuta `./build_server_linux.sh`. Ver [`server/README.md`](server/README.md).
+`build_client.bat` encuentra solo Visual Studio y tu Fallout 4, compila el plugin y lo copia a `Data\F4SE\Plugins\`.
+Marca la compilación como fallida si hay errores del compilador, y te dice si el DLL instalado es realmente nuevo.
+Guía completa: [`client-ng/SETUP.md`](client-ng/SETUP.md).
+
+**Mantener al día un segundo PC:** doble clic en `actualizar.bat`. Comprueba que el juego esté cerrado, hace
+`git pull`, actualiza los submódulos y compila e instala el cliente.
+
+### Servidor (`server/`)
+
+| Plataforma | Pasos |
+|------------|-------|
+| Windows | Visual Studio 2022 con C++ y CMake. Las dependencias ya vienen en `third_party/win-x64/`. Ejecuta `build_server.bat`. |
+| Linux | CMake, un compilador C++17 y `libgamenetworkingsockets-dev libspdlog-dev libcurl4-openssl-dev`. Ejecuta `./build_server_linux.sh`. |
+| Docker | `docker compose up -d` (abre `7779/udp`). |
+
+La primera vez el servidor crea `config.json` (IP, puerto, `player-limit`, `server-name`, `master-server`, `tick-rate`).
+Ver [`server/README.md`](server/README.md).
+
+> [!NOTE]
+> Los structs de red están duplicados en `client-ng/src/network/NetworkClient.h` y en el servidor. Si cambias uno,
+> cambia el otro y recompila **cliente y servidor**.
 
 ## Arquitectura
 
-**Cliente (`client-ng/`)** — un **plugin de F4SE** sobre **CommonLibF4**, así lee el juego de forma independiente de la versión (sin pattern scanning). Lee tu posición, la envía al servidor ~20 veces/s desde un hilo de red, recibe la de los demás y spawnea/mueve un cuerpo por cada jugador remoto. El menú in-game lo dibuja **F4SE Menu Framework**.
+```
+  Jugador A (Fallout 4 + plugin F4MP)           Jugador B (Fallout 4 + plugin F4MP)
+            │                                              │
+            │        UDP 7779 · GameNetworkingSockets      │
+            └──────────────►  Servidor F4MP  ◄─────────────┘
+                         (relay, sin motor de juego)
+```
 
-**Servidor** — ejecutable independiente con GameNetworkingSockets; abre un listen socket, gestiona los clientes conectados y hace de relay de mensajes (posiciones, chat) entre ellos.
+- **Cliente**: un plugin de F4SE dentro del juego de cada jugador. Lee y controla el juego con CommonLibF4 y habla
+  con la red. Los jugadores remotos son cuerpos que se mueven con `SetPosition` interpolado. Su animación se controla
+  activando `bIsSynced` en el grafo de animación, para que respete la velocidad y el estado que le damos.
+- **Servidor**: un relay ligero. Gestiona las conexiones y reenvía mensajes; no simula nada.
+- **Mundo con host autoritativo**: como el servidor no tiene motor de juego, un cliente (el host) es la "verdad"
+  para los NPCs. Los demás clientes buscan **el mismo NPC en su propio mundo por FormID** y lo llevan al estado del
+  host. Así no hay NPCs duplicados.
+- **Protocolo**: mensajes binarios `[tipo(2) | tamaño(4) | timestamp(8)][datos]`.
 
-**Protocolo** — mensajes binarios: `[MessageHeader: type(2) + size(4) + timestamp(8)][Payload]`. Tipos: `ConnectionRequest`, `ConnectionAccepted`, `PlayerPosition`, `ChatMessage`, `DamageDealt`, …
+## Estructura del repositorio
+
+| Ruta | Contenido |
+|------|-----------|
+| `client-ng/` | Cliente activo (plugin F4SE, xmake). CommonLibF4 es un submódulo en `client-ng/lib/`. |
+| `server/` | Servidor relay dedicado (CMake + Ninja). |
+| `tools/simulator/` | Simulador de bots para probar sin el juego. |
+| `docs/` | Hoja de ruta, checklist y notas. |
+| `client/` | Cliente antiguo (en desuso, se conserva como referencia). |
 
 ## Limitaciones conocidas
 
-- Los cuerpos son Protectrons de prueba (pueden ser hostiles). Cuerpo humano/pasivo pendiente.
-- Aún no hay sincronización de animaciones, inventario ni misiones.
+- Todos los jugadores remotos usan de momento la apariencia de tu propio personaje.
+- Aún no hay sync de inventario, equipo, combate ni misiones.
 - Sin anti-cheat.
 
 ## Licencia
 
-Código original de F4MP: Dominio público (Unlicense). Este port mantiene la misma licencia. Ver `LICENSE`.
+Dominio público bajo la [Unlicense](LICENSE), igual que el F4MP original.
 
 ## Créditos
 
-Equipo original de F4MP (Alin Octavian, Benjamin Kyd) · CommonLibF4 (libxse) · F4SE Menu Framework (DCCStudios) · Valve GameNetworkingSockets · spdlog (gabime) · nlohmann/json.
+Equipo original de F4MP (Alin Octavian, Benjamin Kyd) · [CommonLibF4](https://github.com/libxse/commonlibf4) (libxse) ·
+F4SE Menu Framework (DCCStudios) · [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets) (Valve) ·
+[spdlog](https://github.com/gabime/spdlog) · [nlohmann/json](https://github.com/nlohmann/json).
