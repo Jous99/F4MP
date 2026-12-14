@@ -30,6 +30,7 @@ enum class MessageType : uint16_t {
     PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
     NpcDamage = 17,         // un cliente (no host) hirio a un NPC: el host aplica el danio
     PlayerDamage = 18,      // un NPC hirio al cuerpo de un jugador en otra maquina
+    WorldItem = 19,         // un jugador cogio un objeto del mundo o movio cosas de un contenedor
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -161,6 +162,20 @@ struct PlayerDamageMsg {
     float amount;        // vida que pierde
 };
 
+// Cambio de objetos que hizo un jugador y que los demas deben copiar:
+//  kind 1 = cogio del suelo el objeto del mundo refId -> los demas lo ocultan (Disable).
+//  kind 2 = saco (count < 0) o metio (count > 0) baseId en el contenedor refId
+//           (cofre, cadaver...) -> los demas hacen lo mismo en SU copia del contenedor.
+enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2 };
+struct WorldItemMsg {
+    uint32_t playerId;
+    uint8_t  kind;           // WorldItemKind
+    uint8_t  _pad[3];
+    uint32_t refId;          // objeto del mundo (kind 1) o contenedor (kind 2)
+    uint32_t baseId;         // objeto base (que es: un rifle, una lata...)
+    int32_t  count;          // cuantos (kind 2: negativo = sacados)
+};
+
 #pragma pack(pop)
 
 constexpr uint32_t PROTOCOL_VERSION = 1;
@@ -210,6 +225,9 @@ public:
     // Vida total que me han quitado los NPCs en otras maquinas desde la ultima llamada.
     float PopPlayerDamage();
 
+    // Objetos cogidos / contenedores cambiados por otros jugadores (cola, se vacia).
+    std::vector<WorldItemMsg> PopWorldItems();
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -241,6 +259,7 @@ private:
     std::vector<PlayerActionMsg> m_actions;   // cola de acciones pendientes
     std::vector<NpcDamageMsg> m_npcDamage;    // cola de danios a NPCs pendientes
     float m_playerDamage = 0.0f;              // danio a MI jugador pendiente de aplicar
+    std::vector<WorldItemMsg> m_worldItems;   // cambios de objetos pendientes de aplicar
     WorldStateMsg m_worldState{};
     std::chrono::steady_clock::time_point m_worldStateTime{};
     bool m_hasWorldState = false;

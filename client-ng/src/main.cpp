@@ -492,6 +492,83 @@ namespace F4MP
     };
     static HitSink g_hitSink;
 
+    // ================= OBJETOS Y CONTENEDORES =================
+    // Escuchador de "un objeto cambio de contenedor" (TESContainerChangedEvent). El juego
+    // lo lanza cada vez que algo entra o sale de un inventario. Solo nos interesan los
+    // movimientos de MI jugador (FormID 0x14):
+    //  - del mundo a mi (oldContainer = 0): he cogido un objeto del suelo/estanteria.
+    //  - de un contenedor a mi, o de mi a un contenedor: cofre, cadaver, caja...
+    // Esos cambios se mandan a los demas (WorldItem) para que su mundo quede igual.
+    // Ojo: cuando aplicamos los cambios de OTRO jugador, el movimiento no es de 0x14,
+    // asi que no se vuelve a mandar (no hay bucle infinito de mensajes).
+    class ContainerSink : public RE::BSTEventSink<RE::TESContainerChangedEvent>
+    {
+    public:
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent& e,
+                                              RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+        {
+            auto& net = Network::NetworkClient::GetInstance();
+            if (!net.IsConnected()) return RE::BSEventNotifyControl::kContinue;
+            const bool aMi = e.newContainerFormID == 0x14;
+            const bool deMi = e.oldContainerFormID == 0x14;
+            if (aMi == deMi) return RE::BSEventNotifyControl::kContinue;   // no me afecta
+            const uint32_t otro = aMi ? e.oldContainerFormID : e.newContainerFormID;
+            const int32_t n = e.itemCount < 0 ? -e.itemCount : e.itemCount;
+            if (n <= 0) return RE::BSEventNotifyControl::kContinue;
+
+            Network::WorldItemMsg m{};
+            m.playerId = net.GetPlayerId();
+            m.baseId = e.baseObjectFormID;
+            if (otro == 0) {
+                // Del mundo a mi = lo he cogido del suelo. Solo si el objeto es "fijo" del
+                // mundo (FormID < 0xFF000000): los creados en partida tienen otro FormID en
+                // cada maquina. Soltar cosas al suelo (de mi al mundo) aun no se sincroniza.
+                if (!aMi || e.referenceFormID == 0 || e.referenceFormID >= 0xFF000000)
+                    return RE::BSEventNotifyControl::kContinue;
+                m.kind = static_cast<uint8_t>(Network::WorldItemKind::PickUp);
+                m.refId = e.referenceFormID;
+                m.count = n;
+            } else {
+                // Contenedor: tiene que ser "fijo" del mundo y no el cuerpo de un jugador.
+                if (otro >= 0xFF000000) return RE::BSEventNotifyControl::kContinue;
+                for (auto& [pid, fid] : g_bodies)
+                    if (fid == otro) return RE::BSEventNotifyControl::kContinue;
+                m.kind = static_cast<uint8_t>(Network::WorldItemKind::Container);
+                m.refId = otro;
+                m.count = aMi ? -n : n;      // lo saque (-) o lo meti (+)
+            }
+            net.SendPacket(Network::MessageType::WorldItem, &m, sizeof(m));
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+    static ContainerSink g_containerSink;
+
+    // Aplica en MI mundo los cambios de objetos que hicieron los demas jugadores.
+    static void ApplyWorldItems(Network::NetworkClient& net)
+    {
+        for (const auto& w : net.PopWorldItems()) {
+            auto* rf = RE::TESForm::GetFormByID(w.refId);
+            auto* ref = rf ? rf->As<RE::TESObjectREFR>() : nullptr;
+            if (!ref) continue;                        // no lo tengo (otra zona / otro mod)
+            if (w.kind == static_cast<uint8_t>(Network::WorldItemKind::PickUp)) {
+                // Otro jugador se lo llevo: aqui lo ocultamos para que no haya dos.
+                ref->Disable();
+                REX::INFO("[F4MP] jug {} cogio {:#x}: lo oculto aqui", w.playerId, w.refId);
+            } else if (w.kind == static_cast<uint8_t>(Network::WorldItemKind::Container)) {
+                auto* bf = RE::TESForm::GetFormByID(w.baseId);
+                auto* obj = bf ? bf->As<RE::TESBoundObject>() : nullptr;
+                if (!obj || w.count == 0 || w.count > 100000 || w.count < -100000) continue;
+                if (w.count < 0) {
+                    RE::TESObjectREFR::RemoveItemData rd(obj, -w.count);
+                    ref->RemoveItem(rd);
+                } else {
+                    ref->AddObjectToContainer(obj, nullptr, w.count, nullptr, RE::ITEM_REMOVE_REASON::kNone);
+                }
+                REX::INFO("[F4MP] jug {}: contenedor {:#x} {:+d} x {:#x}", w.playerId, w.refId, w.count, w.baseId);
+            }
+        }
+    }
+
     // Borra un cuerpo por API (mas fiable que comandos de consola). Disable lo oculta
     // al instante; SetWantsDelete + MarkAsDeleted hacen que el juego lo elimine y NO lo
     // guarde en la partida (los actores de placeatme son persistentes; asi evitamos que
@@ -723,6 +800,9 @@ namespace F4MP
 
         // Acciones puntuales (disparos, recargas) llegadas desde el ultimo tick.
         const auto acciones = net.PopActions();
+
+        // Objetos cogidos y contenedores cambiados por los demas jugadores.
+        ApplyWorldItems(net);
 
         // Danio que me han hecho los NPCs en la maquina de otro jugador (normalmente el
         // host, donde los NPCs atacan a mi cuerpo). Me lo quito a mi mismo.
@@ -1480,6 +1560,8 @@ namespace F4MP
             if (!g_netThreadStarted.exchange(true)) {
                 // Escuchar los golpes del juego (para el danio NPC -> jugador remoto).
                 if (auto* src = RE::TESHitEvent::GetEventSource()) src->RegisterSink(&g_hitSink);
+                // Escuchar los cambios de inventario (objetos cogidos, cofres...).
+                if (auto* src = RE::TESContainerChangedEvent::GetEventSource()) src->RegisterSink(&g_containerSink);
                 Network::NetworkClient::GetInstance().Initialize();
                 std::thread(NetThread).detach();
                 REX::INFO("[F4MP] red inicializada, hilo de red en marcha");

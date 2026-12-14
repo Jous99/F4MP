@@ -44,7 +44,7 @@ Lo indica la columna *Servidor*.
 | Clima | 🧪 | **Sí** | El host manda su clima; los demás lo fuerzan. Al dejar de recibir, vuelve el clima normal. |
 | Misiones (etapas) | ⬜ | Sí | El host manda los cambios de etapa → `SetStage`. |
 | Puertas (abiertas/cerradas/cerraduras) | ⬜ | Sí | |
-| Contenedores y objetos recogidos | ⬜ | Sí | |
+| Contenedores y objetos recogidos | 🧪 | **Sí** | Mensaje `WorldItem` (19), lo manda quien hace el cambio (no solo el host). Objeto cogido del mundo → los demás lo ocultan. Sacar/meter en un cofre o cadáver → los demás hacen lo mismo en su copia. Falta: soltar objetos al suelo y conservar los mods del objeto movido. |
 | Asentamientos / construcción | ⬜ | Sí | Lo más complejo; al final. |
 
 ## Orden de trabajo
@@ -54,5 +54,5 @@ Lo indica la columna *Servidor*.
 3. 🧪 Disparos y recargas (animación; falta bala/sonido)
 4. 🧪 Vida y daño (NPCs y jugadores, modo cooperativo)
 5. ⬜ Misiones
-6. ⬜ Puertas, contenedores, objetos
+6. 🧪 Contenedores y objetos recogidos · ⬜ puertas
 7. ⬜ Apariencia (requiere investigar cómo crear un NPC base por jugador)

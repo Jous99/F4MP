@@ -28,6 +28,7 @@ enum class MessageType : uint16_t {
     PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
     NpcDamage = 17,         // un cliente (no host) hirio a un NPC: el host aplica el danio
     PlayerDamage = 18,      // un NPC hirio al cuerpo de un jugador en otra maquina
+    WorldItem = 19,         // un jugador cogio un objeto del mundo o movio cosas de un contenedor
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -156,6 +157,20 @@ struct PlayerDamageMsg {
     float amount;        // vida que pierde
 };
 
+// Cambio de objetos que hizo un jugador y que los demas deben copiar:
+//  kind 1 = cogio del suelo el objeto del mundo refId -> los demas lo ocultan (Disable).
+//  kind 2 = saco (count < 0) o metio (count > 0) baseId en el contenedor refId
+//           (cofre, cadaver...) -> los demas hacen lo mismo en SU copia del contenedor.
+enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2 };
+struct WorldItemMsg {
+    uint32_t playerId;
+    uint8_t  kind;           // WorldItemKind
+    uint8_t  _pad[3];
+    uint32_t refId;          // objeto del mundo (kind 1) o contenedor (kind 2)
+    uint32_t baseId;         // objeto base (que es: un rifle, una lata...)
+    int32_t  count;          // cuantos (kind 2: negativo = sacados)
+};
+
 struct DamageDealtMsg {
     uint32_t attackerId;
     uint32_t targetId;
@@ -227,6 +242,7 @@ private:
     void HandlePlayerAction(HSteamNetConnection conn, const PlayerActionMsg* msg);
     void HandleNpcDamage(HSteamNetConnection conn, const NpcDamageMsg* msg);
     void HandlePlayerDamage(HSteamNetConnection conn, const PlayerDamageMsg* msg);
+    void HandleWorldItem(HSteamNetConnection conn, const WorldItemMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);

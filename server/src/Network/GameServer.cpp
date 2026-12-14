@@ -318,6 +318,15 @@ void GameServer::HandlePlayerDamage(HSteamNetConnection conn, const PlayerDamage
     SendMessageToClient(msg->targetId, MessageType::PlayerDamage, msg, sizeof(PlayerDamageMsg));
 }
 
+void GameServer::HandleWorldItem(HSteamNetConnection conn, const WorldItemMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    WorldItemMsg out = *msg;
+    out.playerId = it->second.id;     // id autoritativo del servidor
+    BroadcastMessage(MessageType::WorldItem, &out, sizeof(out), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -402,6 +411,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::PlayerDamage:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerDamageMsg)))
                         HandlePlayerDamage(msg->m_conn, reinterpret_cast<const PlayerDamageMsg*>(payload));
+                    break;
+                case MessageType::WorldItem:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldItemMsg)))
+                        HandleWorldItem(msg->m_conn, reinterpret_cast<const WorldItemMsg*>(payload));
                     break;
                 case MessageType::WorldState:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))
