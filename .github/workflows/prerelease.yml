@@ -42,6 +42,33 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0      # historial completo + etiquetas: hace falta para el changelog
+
+      # ---- Changelog: los commits desde la pre-alfa anterior ----
+      - name: Generar changelog
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          # Etiqueta prealpha-N mas reciente que NO sea la de este mismo commit.
+          $prev = git tag --list "prealpha-*" --sort=-creatordate --merged HEAD | Select-Object -First 1
+          if ($prev) {
+            $log = git log --no-merges --pretty="format:- %s (%h)" "$prev..HEAD"
+            $desde = "desde **$prev**"
+          } else {
+            $log = git log --no-merges --pretty="format:- %s (%h)" -n 15
+            $desde = "(ultimos 15 commits)"
+          }
+          if (-not $log) { $log = "- (sin cambios de codigo; recompilacion)" }
+          $notas = @(
+            "Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit $env:GITHUB_SHA.",
+            "Puede tener fallos. Instalala con el launcher de F4MP o copia F4MPClient.dll en ``Fallout 4\Data\F4SE\Plugins``.",
+            "Estado de cada sincronizacion: docs/SYNC_ROADMAP.md",
+            "",
+            "## Cambios $desde",
+            ""
+          ) + $log
+          $notas -join "`n" | Set-Content -Encoding utf8 out/RELEASE_NOTES.md
+          Get-Content out/RELEASE_NOTES.md
  
       - name: Preparar MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
@@ -127,11 +154,7 @@ jobs:
           name: F4MP pre-alfa ${{ github.run_number }}
           prerelease: false
           make_latest: true
-          generate_release_notes: true
-          body: |
-            Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit ${{ github.sha }}.
-            Puede tener fallos. Instalala con el launcher de F4MP o copia F4MPClient.dll en `Fallout 4\Data\F4SE\Plugins`.
-            Descarga F4MP-Launcher.exe para instalar y actualizar el mod automaticamente.
+          body_path: out/RELEASE_NOTES.md
           files: |
             out/*.zip
             out/F4MP-Launcher.exe
@@ -147,12 +170,12 @@ jobs:
           $body = @{
             tag_name   = $env:TAG
             name       = "F4MP pre-alfa ${{ github.run_number }}"
-            body       = "Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit $env:GITHUB_SHA.`nTambien en https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG"
+            body       = (Get-Content -Raw out/RELEASE_NOTES.md) + "`n`nTambien en https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG"
             draft      = $false
             prerelease = $false
           } | ConvertTo-Json
           $rel = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body
-          foreach ($f in Get-ChildItem out -File) {
+          foreach ($f in Get-ChildItem out -File | Where-Object { $_.Extension -ne ".md" }) {
             Write-Host "Subiendo $($f.Name)"
             Invoke-RestMethod -Method Post -Uri "$api/releases/$($rel.id)/assets?name=$($f.Name)" -Headers $h -Form @{ attachment = $f }
           }
