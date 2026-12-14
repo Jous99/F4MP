@@ -150,6 +150,8 @@ struct NpcStateMsg {
     uint8_t gun;         // 0 = nada, 1 = disparando, 2 = recargando (como PlayerActionType)
     uint8_t inCombat;    // 1 = esta en combate en el host
     uint8_t _pad;
+    uint32_t baseId;     // objeto BASE del NPC (que NPC es). Para los creados en partida
+                         // (formId >= 0xFF000000) el cliente crea uno de esta base.
 };
 
 // Un cliente que NO es host hirio a un NPC. Como el host manda sobre los NPCs, el

@@ -1280,11 +1280,26 @@ namespace F4MP
     };
     static std::unordered_map<uint32_t, NpcSendState> g_npcSendState;
 
+    // CLIENTE: NPCs creados en partida en el host. Como su FormID no existe en mi juego,
+    // creo una copia (placeatme de su base) y apunto la pareja: FormID del host -> FormID
+    // de mi copia. Se crea una a la vez (placeatme tarda un poco), como los cuerpos.
+    static std::unordered_map<uint32_t, uint32_t> g_npcCopies;   // FormID host -> FormID local
+    static uint32_t g_npcSpawnFor = 0;                            // FormID host que estoy creando
+    static uint32_t g_npcSpawnBase = 0;
+    static std::chrono::steady_clock::time_point g_npcSpawnAt{};
+
+    // FormID en MI juego del NPC que el host llama hostFid (igual si es fijo del mundo).
+    static uint32_t LocalNpcFid(uint32_t hostFid)
+    {
+        auto it = g_npcCopies.find(hostFid);
+        return it != g_npcCopies.end() ? it->second : hostFid;
+    }
+
     // CLIENTE: deja de conducir la animacion de un NPC. Si no quitamos bIsSynced, su grafo
     // seguiria "obedeciendo" la ultima Speed que le pusimos aunque ya no lo controlemos.
     static void ReleaseNpcAnim(uint32_t fid)
     {
-        auto* form = RE::TESForm::GetFormByID(fid);
+        auto* form = RE::TESForm::GetFormByID(LocalNpcFid(fid));
         auto* actor = form ? form->As<RE::Actor>() : nullptr;
         if (actor) {
             actor->SetGraphVariableBool("bIsSynced", false);
@@ -1327,7 +1342,12 @@ namespace F4MP
             if (!ref || ref == static_cast<RE::TESObjectREFR*>(pl))
                 return RE::BSContainer::ForEachResult::kContinue;
             const uint32_t fid = ref->GetFormID();
-            if (fid >= 0xFF000000)                     // dinamico: el FormID no coincide entre maquinas
+            // NPCs creados en partida (FormID >= 0xFF000000: encuentros aleatorios, spawns de
+            // scripts...). Su FormID es distinto en cada maquina, asi que mandamos tambien su
+            // objeto BASE y el cliente crea uno igual. Solo si la base es "fija" del juego.
+            auto* baseObj = ref->GetObjectReference();
+            const uint32_t baseId = baseObj ? baseObj->GetFormID() : 0;
+            if (fid >= 0xFF000000 && (baseId == 0 || baseId >= 0xFF000000))
                 return RE::BSContainer::ForEachResult::kContinue;
             if (claimed.find(fid) != claimed.end())    // es un cuerpo de otro jugador, no un NPC
                 return RE::BSContainer::ForEachResult::kContinue;
@@ -1369,6 +1389,7 @@ namespace F4MP
             msg.gun = (g == RE::GUN_STATE::kFire || g == RE::GUN_STATE::kFireSighted) ? 1
                     : (g == RE::GUN_STATE::kReloading) ? 2 : 0;
             msg.inCombat = actor->IsInCombat() ? 1 : 0;
+            msg.baseId = baseId;
             net.SendPacket(Network::MessageType::NpcState, &msg, sizeof(msg));
             count++;
             return RE::BSContainer::ForEachResult::kContinue;
@@ -1391,6 +1412,9 @@ namespace F4MP
             // Dejo de ser cliente (desconectado o ahora soy host): soltar todos los NPCs.
             for (auto& tomado : g_drivenNpcs) ReleaseNpcAnim(tomado.first);
             g_drivenNpcs.clear();
+            for (auto& [h, l] : g_npcCopies) DespawnBody(l);   // borrar mis copias
+            g_npcCopies.clear();
+            g_npcSpawnFor = 0;
             return;
         }
 
@@ -1409,9 +1433,51 @@ namespace F4MP
             }
             else ++it;
         }
+        // Y borrar las copias de NPCs creados en partida que el host ya no manda.
+        for (auto it = g_npcCopies.begin(); it != g_npcCopies.end();) {
+            if (npcs.find(it->first) == npcs.end()) {
+                DespawnBody(it->second);
+                REX::INFO("[F4MP] copia {:#x} del NPC {:#x} del host borrada", it->second, it->first);
+                it = g_npcCopies.erase(it);
+            }
+            else ++it;
+        }
+
+        // ---- Crear copias de los NPCs creados en partida en el host ----
+        // 1) Si hay una creacion en marcha y ya ha pasado un poco, buscar el actor nuevo.
+        if (g_npcSpawnFor != 0 &&
+            std::chrono::duration<float>(ahora - g_npcSpawnAt).count() > 0.4f) {
+            std::unordered_set<uint32_t> usados = ClaimedFormIds();
+            for (auto& [h, l] : g_npcCopies) usados.insert(l);
+            if (RE::Actor* nuevo = FindNearbyActor(g_npcSpawnBase, usados)) {
+                g_npcCopies[g_npcSpawnFor] = nuevo->GetFormID();
+                REX::INFO("[F4MP] NPC {:#x} del host -> mi copia {:#x}", g_npcSpawnFor, nuevo->GetFormID());
+            } else {
+                REX::WARN("[F4MP] no encontre la copia del NPC {:#x} (base {:#x})", g_npcSpawnFor, g_npcSpawnBase);
+            }
+            g_npcSpawnFor = 0;
+        }
+        // 2) Si no hay ninguna en marcha, empezar la del primer NPC dinamico sin copia.
+        if (g_npcSpawnFor == 0) {
+            for (auto& [hfid, st] : npcs) {
+                if (hfid < 0xFF000000 || st.isDead || st.baseId == 0 || st.baseId >= 0xFF000000) continue;
+                if (g_npcCopies.find(hfid) != g_npcCopies.end()) continue;
+                char cmd[64];
+                std::snprintf(cmd, sizeof(cmd), "player.placeatme %X 1", st.baseId);
+                RE::Console::ExecuteCommand(cmd);
+                g_npcSpawnFor = hfid;
+                g_npcSpawnBase = st.baseId;
+                g_npcSpawnAt = ahora;
+                REX::INFO("[F4MP] creando copia del NPC {:#x} del host (base {:#x})", hfid, st.baseId);
+                break;
+            }
+        }
 
         for (auto& [fid, s] : npcs) {
-            auto* form = RE::TESForm::GetFormByID(fid);
+            // fid = FormID en el HOST (es lo que se manda por red). Para buscarlo en mi
+            // juego uso mi FormID (distinto solo en los creados en partida).
+            if (fid >= 0xFF000000 && g_npcCopies.find(fid) == g_npcCopies.end()) continue;   // aun sin copia
+            auto* form = RE::TESForm::GetFormByID(LocalNpcFid(fid));
             auto* actor = form ? form->As<RE::Actor>() : nullptr;
             if (!actor) continue;                      // este cliente no tiene ese NPC cargado
 

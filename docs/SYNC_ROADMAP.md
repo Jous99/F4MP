@@ -38,7 +38,7 @@ Lo indica la columna *Servidor*.
 | Loot de cadáveres | 🧪 | — | Cubierto por la sincronización de contenedores (`WorldItem`). |
 | Diálogos y escenas | ⬜ | Sí | Cada jugador habla con su copia del NPC; las consecuencias llegan por las misiones. Sincronizar el audio/subtítulos es para más adelante. |
 | Devolver la IA al salir de rango | 🟡 | — | Se suelta la animación y `forceSneak`; falta reactivar su paquete de IA. |
-| NPCs creados en partida (FormID ≥ 0xFF000000) | ⬜ | Sí | Encuentros aleatorios, spawns de scripts. El host debe mandar su objeto base y los clientes crear uno igual y emparejarlos. |
+| NPCs creados en partida (FormID ≥ 0xFF000000) | 🧪 | **Sí** | `NpcState` lleva `baseId`. Los clientes crean una copia (`placeatme` de la base) y emparejan el FormID del host con el suyo; la borran cuando el host deja de mandarlo. Falta: NPCs cuya base también es temporal (algunos niveles/plantillas). |
 
 ## Mundo
 

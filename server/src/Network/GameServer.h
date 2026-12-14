@@ -146,6 +146,7 @@ struct NpcStateMsg {
     uint8_t gun;
     uint8_t inCombat;
     uint8_t _pad;
+    uint32_t baseId;
 };
 
 // Danio que un cliente (no host) hizo a un NPC. El servidor solo lo reenvia: el host
