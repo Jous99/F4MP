@@ -464,6 +464,16 @@ namespace F4MP
         }
         REX::INFO("[F4MP] jug {}: equipo aplicado ({} nuevos, {} desconocidos, {} en total)",
             pid, puestos, desconocidos, nuevo.size());
+        // Si el jugador ya tenia el arma EN LA MANO, el cuerpo la saco antes de tenerla
+        // (con los punos). Al cambiar el arma, la guardamos y la volvemos a sacar para que
+        // aparezca la nueva en la mano.
+        if (puestos > 0) {
+            auto an = g_animState.find(pid);
+            if (an != g_animState.end() && an->second.weaponDrawn) {
+                actor->DrawWeaponMagicHands(false);
+                actor->DrawWeaponMagicHands(true);
+            }
+        }
         st.items = std::move(nuevo);
     }
 
@@ -1115,36 +1125,37 @@ namespace F4MP
         ImGuiMCP::ImDrawList* dl = ImGuiMCP::GetForegroundDrawList();
         if (!dl) return;
 
-        const ImGuiMCP::ImU32 col = 0xFF00FF00u;  // verde (ABGR)
-
+        // Etiqueta LIMPIA: solo el nombre y la distancia, en una "pastilla" semitransparente
+        // flotando sobre la cabeza. (Antes habia una linea verde de pies a cabeza que
+        // atravesaba al jugador: era un marcador de pruebas de cuando aun no habia cuerpos.)
         auto remotos = net.GetRemotePlayers();
         for (const auto& [id, p] : remotos) {
-            // Proyectamos pies y cabeza para un marcador con altura de persona.
-            RE::NiPoint3 feetW{ p.x, p.y, p.z };
-            RE::NiPoint3 headW{ p.x, p.y, p.z + 120.0f };  // ~altura (unidades FO4)
-
-            RE::NiPoint3 feetS = RE::HUDMenuUtils::WorldPtToScreenPt3(feetW);
-            RE::NiPoint3 headS = RE::HUDMenuUtils::WorldPtToScreenPt3(headW);
-
-            if (feetS.z <= 0.0f) continue;  // detras de la camara
-            if (feetS.x < -0.2f || feetS.x > 1.2f || feetS.y < -0.2f || feetS.y > 1.2f) continue;
-
-            const float fx = feetS.x * W, fy = (1.0f - feetS.y) * H;
-            const float hx = headS.x * W, hy = (1.0f - headS.y) * H;
-
             const float dx = p.x - myPos.x, dy = p.y - myPos.y, dz = p.z - myPos.z;
-            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz) / 100.0f;
+            const float dist = std::sqrt(dx * dx + dy * dy + dz * dz) / 100.0f;  // ~metros
+            if (dist > 150.0f) continue;               // muy lejos: no estorbar
 
-            // "cuerpo": linea de pies a cabeza
-            ImGuiMCP::ImDrawListManager::AddLine(dl, ImGuiMCP::ImVec2(fx, fy), ImGuiMCP::ImVec2(hx, hy), col, 3.0f);
-            // cabeza
-            ImGuiMCP::ImDrawListManager::AddCircleFilled(dl, ImGuiMCP::ImVec2(hx, hy), 6.0f, col, 16);
-            // pies
-            ImGuiMCP::ImDrawListManager::AddCircle(dl, ImGuiMCP::ImVec2(fx, fy), 4.0f, col, 12, 2.0f);
+            // Un poco por encima de la cabeza (~135 unidades del suelo).
+            RE::NiPoint3 sobreCabeza{ p.x, p.y, p.z + 135.0f };
+            RE::NiPoint3 s = RE::HUDMenuUtils::WorldPtToScreenPt3(sobreCabeza);
+            if (s.z <= 0.0f) continue;                 // detras de la camara
+            if (s.x < 0.0f || s.x > 1.0f || s.y < 0.0f || s.y > 1.0f) continue;
+            const float x = s.x * W, y = (1.0f - s.y) * H;
+
+            // Se va desvaneciendo con la distancia (opaco de cerca, tenue a 150 m).
+            const float t = std::clamp(1.0f - (dist - 20.0f) / 130.0f, 0.35f, 1.0f);
+            const auto alpha = static_cast<ImGuiMCP::ImU32>(t * 255.0f);
+            const ImGuiMCP::ImU32 colTexto = (alpha << 24) | 0x00FFFFFFu;               // blanco
+            const ImGuiMCP::ImU32 colFondo = (static_cast<ImGuiMCP::ImU32>(t * 140.0f) << 24); // negro
 
             char label[64];
-            snprintf(label, sizeof(label), "Jugador %u  (%.0f m)", id, dist);
-            ImGuiMCP::ImDrawListManager::AddText(dl, ImGuiMCP::ImVec2(hx + 8.0f, hy - 16.0f), col, label);
+            snprintf(label, sizeof(label), "Jugador %u  %.0f m", id, dist);
+            ImGuiMCP::ImVec2 tam{};
+            ImGuiMCP::CalcTextSize(&tam, label, nullptr, false, -1.0f);
+            const float px = 6.0f, py = 2.0f;          // margen de la pastilla
+            const ImGuiMCP::ImVec2 a(x - tam.x * 0.5f - px, y - tam.y - py);
+            const ImGuiMCP::ImVec2 b(x + tam.x * 0.5f + px, y + py);
+            ImGuiMCP::ImDrawListManager::AddRectFilled(dl, a, b, colFondo, 6.0f, 0);
+            ImGuiMCP::ImDrawListManager::AddText(dl, ImGuiMCP::ImVec2(a.x + px, a.y + py), colTexto, label);
         }
     }
 

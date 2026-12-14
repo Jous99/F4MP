@@ -15,13 +15,14 @@ Lo indica la columna *Servidor*.
 | Posición y orientación | ✅ | — | 60 envíos/s, interpolado. |
 | Andar / correr / sprint | ✅ | — | `bIsSynced` + `Speed`. |
 | Saltar | ✅ | — | Evento de despegue + aterrizaje, seguro de 2 s. |
-| Agacharse | 🧪 | — | `forceSneak` para que la IA no levante el cuerpo (commit `df3cfa2`). |
+| Agacharse | ✅ | — | `forceSneak` para que la IA no levante el cuerpo. |
 | Arma en mano (postura) | ✅ | — | `DrawWeaponMagicHands`. |
-| Ropa y armas equipadas | 🧪 | **Sí** | Mensaje `PlayerEquipment` (14). Commit `9d98e74`. |
+| Ropa equipada | 🧪 | **Sí** | Mensaje `PlayerEquipment` (14). Parece que funciona; revisar más adelante. |
+| Arma en la mano | 🧪 | **Sí** | Mismo mensaje. Al cambiar de arma con ella en la mano, se guarda y se vuelve a sacar. **Las dos máquinas necesitan la versión nueva.** |
 | Apariencia (cara, pelo, sexo) | ⬜ | — | Difícil: el cuerpo usa la base del jugador local (0x7). Hay que crear un NPC base por jugador. |
 | Disparos / ataques / recarga | ⬜ | Sí | |
 | Vida, daño y muerte de jugadores | ⬜ | Sí | |
-| Nombre sobre la cabeza | ⬜ | — | |
+| Nombre sobre la cabeza | 🧪 | — | Etiqueta limpia (nombre + distancia), sin la línea verde; se desvanece con la distancia y desaparece a >150 m. |
 
 ## NPCs (host autoritativo)
 
