@@ -1,0 +1,57 @@
+# F4MP — Roadmap de sincronización
+
+Qué se sincroniza entre jugadores y en qué estado está cada cosa. Se actualiza en cada commit
+que añade o cambia una sincronización. El plan general del proyecto está en [`ROADMAP.md`](ROADMAP.md).
+
+**Leyenda:** ✅ hecho y probado · 🧪 hecho, falta probar en el juego · 🟡 en curso · ⬜ pendiente
+
+**¿Recompilar el servidor?** Solo cuando un paso añade un **mensaje de red nuevo** o cambia uno existente.
+Lo indica la columna *Servidor*.
+
+## Jugadores
+
+| Sincronización | Estado | Servidor | Notas |
+|---|---|---|---|
+| Posición y orientación | ✅ | — | 60 envíos/s, interpolado. |
+| Andar / correr / sprint | ✅ | — | `bIsSynced` + `Speed`. |
+| Saltar | ✅ | — | Evento de despegue + aterrizaje, seguro de 2 s. |
+| Agacharse | 🧪 | — | `forceSneak` para que la IA no levante el cuerpo (commit `df3cfa2`). |
+| Arma en mano (postura) | ✅ | — | `DrawWeaponMagicHands`. |
+| Ropa y armas equipadas | 🧪 | **Sí** | Mensaje `PlayerEquipment` (14). Commit `9d98e74`. |
+| Apariencia (cara, pelo, sexo) | ⬜ | — | Difícil: el cuerpo usa la base del jugador local (0x7). Hay que crear un NPC base por jugador. |
+| Disparos / ataques / recarga | ⬜ | Sí | |
+| Vida, daño y muerte de jugadores | ⬜ | Sí | |
+| Nombre sobre la cabeza | ⬜ | — | |
+
+## NPCs (host autoritativo)
+
+| Sincronización | Estado | Servidor | Notas |
+|---|---|---|---|
+| Posición y orientación | ✅ | — | Por FormID, sin duplicados. |
+| Animación (andar/correr/sigilo) | ✅ | — | |
+| Muerte | 🧪 | — | `isDead` en `NpcState` (commit `0f37ef5`). |
+| Vida y daño | ⬜ | Sí | El daño de un no-host se manda al host. |
+| Combate (a quién atacan) | ⬜ | Sí | |
+| Devolver la IA al salir de rango | 🟡 | — | Se suelta la animación y `forceSneak`; falta reactivar su paquete de IA. |
+| NPCs creados en partida (FormID ≥ 0xFF000000) | ⬜ | Sí | |
+
+## Mundo
+
+| Sincronización | Estado | Servidor | Notas |
+|---|---|---|---|
+| Hora del día | 🧪 | **Sí** | El host manda la hora cada segundo; los demás se ajustan si difiere más de ~3 min. |
+| Clima | 🧪 | **Sí** | El host manda su clima; los demás lo fuerzan. Al dejar de recibir, vuelve el clima normal. |
+| Misiones (etapas) | ⬜ | Sí | El host manda los cambios de etapa → `SetStage`. |
+| Puertas (abiertas/cerradas/cerraduras) | ⬜ | Sí | |
+| Contenedores y objetos recogidos | ⬜ | Sí | |
+| Asentamientos / construcción | ⬜ | Sí | Lo más complejo; al final. |
+
+## Orden de trabajo
+
+1. ✅/🧪 Ropa y armas
+2. 🧪 Hora y clima
+3. ⬜ Disparos y ataques (que se vea disparar)
+4. ⬜ Vida y daño (jugadores y NPCs)
+5. ⬜ Misiones
+6. ⬜ Puertas, contenedores, objetos
+7. ⬜ Apariencia (requiere investigar cómo crear un NPC base por jugador)
