@@ -335,6 +335,13 @@ void GameServer::HandleQuestStage(HSteamNetConnection conn, const QuestStageMsg*
     BroadcastMessage(MessageType::QuestStage, msg, sizeof(QuestStageMsg), it->second.id);
 }
 
+void GameServer::HandleDoorState(HSteamNetConnection conn, const DoorStateMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    BroadcastMessage(MessageType::DoorState, msg, sizeof(DoorStateMsg), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -427,6 +434,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::QuestStage:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(QuestStageMsg)))
                         HandleQuestStage(msg->m_conn, reinterpret_cast<const QuestStageMsg*>(payload));
+                    break;
+                case MessageType::DoorState:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(DoorStateMsg)))
+                        HandleDoorState(msg->m_conn, reinterpret_cast<const DoorStateMsg*>(payload));
                     break;
                 case MessageType::WorldState:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))

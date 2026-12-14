@@ -634,6 +634,77 @@ namespace F4MP
     };
     static ContainerSink g_containerSink;
 
+    // ================= PUERTAS =================
+    // Cuando MI jugador usa una puerta, la vigilamos 10 s: al usarla, la puerta tarda en
+    // abrirse (animacion), y si tiene cerradura puede que la abras con la ganzua un rato
+    // despues. Cada vez que su estado (abierta / con llave) cambia, lo mandamos.
+    struct DoorWatch {
+        std::chrono::steady_clock::time_point hasta;   // dejar de vigilar en este momento
+        int open = -1, locked = -1;                    // ultimo estado enviado (-1 = ninguno)
+    };
+    static std::unordered_map<uint32_t, DoorWatch> g_doorWatch;   // doorId -> vigilancia
+
+    static bool DoorIsOpen(const RE::TESObjectREFR* ref)
+    {
+        const auto st = RE::BGSOpenCloseForm::GetOpenState(ref);
+        return st == RE::BGSOpenCloseForm::OPEN_STATE::kOpen || st == RE::BGSOpenCloseForm::OPEN_STATE::kOpening;
+    }
+
+    // Escuchador de "algo se ha activado" (TESActivateEvent): pulsar E sobre una puerta,
+    // un interruptor, un objeto... Nos quedamos con las puertas que activa MI jugador.
+    class ActivateSink : public RE::BSTEventSink<RE::TESActivateEvent>
+    {
+    public:
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent& e,
+                                              RE::BSTEventSource<RE::TESActivateEvent>*) override
+        {
+            auto* obj = e.objectActivated.get();
+            auto* who = e.actionRef.get();
+            if (!obj || !who || who->GetFormID() != 0x14) return RE::BSEventNotifyControl::kContinue;
+            const uint32_t id = obj->GetFormID();
+            if (id >= 0xFF000000) return RE::BSEventNotifyControl::kContinue;     // no es fija del mundo
+            auto* base = obj->GetObjectReference();
+            if (!base || !base->As<RE::TESObjectDOOR>()) return RE::BSEventNotifyControl::kContinue;
+            g_doorWatch[id].hasta = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+    static ActivateSink g_activateSink;
+
+    // Cada tick (hilo principal): mandar los cambios de las puertas vigiladas y aplicar
+    // las puertas que cambiaron los demas.
+    static void SyncDoors(Network::NetworkClient& net)
+    {
+        const auto ahora = std::chrono::steady_clock::now();
+        for (auto it = g_doorWatch.begin(); it != g_doorWatch.end();) {
+            auto* f = RE::TESForm::GetFormByID(it->first);
+            auto* ref = f ? f->As<RE::TESObjectREFR>() : nullptr;
+            if (!ref || ahora > it->second.hasta) { it = g_doorWatch.erase(it); continue; }
+            const int open = DoorIsOpen(ref) ? 1 : 0;
+            auto* lock = ref->GetLock();
+            const int locked = (lock && (lock->flags & 0x1)) ? 1 : 0;   // 0x1 = kLocked
+            if (open != it->second.open || locked != it->second.locked) {
+                it->second.open = open;
+                it->second.locked = locked;
+                Network::DoorStateMsg m{};
+                m.doorId = it->first;
+                m.open = static_cast<uint8_t>(open);
+                m.locked = static_cast<uint8_t>(locked);
+                net.SendPacket(Network::MessageType::DoorState, &m, sizeof(m));
+            }
+            ++it;
+        }
+        for (const auto& d : net.PopDoors()) {
+            auto* f = RE::TESForm::GetFormByID(d.doorId);
+            auto* ref = f ? f->As<RE::TESObjectREFR>() : nullptr;
+            if (!ref) continue;
+            if (auto* lock = ref->GetLock()) lock->SetLocked(d.locked != 0);
+            if (DoorIsOpen(ref) != (d.open != 0))
+                RE::BGSOpenCloseForm::SetOpenState(ref, d.open != 0, false);   // false = con animacion
+            REX::INFO("[F4MP] puerta {:#x}: {}{}", d.doorId, d.open ? "abierta" : "cerrada", d.locked ? " (con llave)" : "");
+        }
+    }
+
     // Aplica en MI mundo los cambios de objetos que hicieron los demas jugadores.
     static void ApplyWorldItems(Network::NetworkClient& net)
     {
@@ -866,6 +937,7 @@ namespace F4MP
             g_animState.clear();
             g_equipState.clear();
             g_bodyNpcHitAt.clear();
+            g_doorWatch.clear();
             return;
         }
         auto remotos = net.GetRemotePlayers();
@@ -894,6 +966,9 @@ namespace F4MP
 
         // Objetos cogidos y contenedores cambiados por los demas jugadores.
         ApplyWorldItems(net);
+
+        // Puertas: mandar las mias y aplicar las de los demas.
+        SyncDoors(net);
 
         // Fuego amigo: devolverme la vida que me haya quitado un cuerpo de jugador.
         if (g_friendlyHeal > 0.0f) {
@@ -1704,6 +1779,8 @@ namespace F4MP
                 if (auto* src = RE::TESHitEvent::GetEventSource()) src->RegisterSink(&g_hitSink);
                 // Escuchar los cambios de inventario (objetos cogidos, cofres...).
                 if (auto* src = RE::TESContainerChangedEvent::GetEventSource()) src->RegisterSink(&g_containerSink);
+                // Escuchar las activaciones (puertas).
+                if (auto* src = RE::TESActivateEvent::GetEventSource()) src->RegisterSink(&g_activateSink);
                 Network::NetworkClient::GetInstance().Initialize();
                 std::thread(NetThread).detach();
                 REX::INFO("[F4MP] red inicializada, hilo de red en marcha");

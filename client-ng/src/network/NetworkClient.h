@@ -33,6 +33,7 @@ enum class MessageType : uint16_t {
     WorldItem = 19,         // un jugador cogio un objeto del mundo o movio cosas de un contenedor
     ChatMessage = 20,
     QuestStage = 21,        // el host difunde la etapa de una mision
+    DoorState = 22,         // un jugador abrio/cerro (o abrio la cerradura de) una puerta
     DamageDealt = 30,
     EntitySpawn = 40,
     EntityState = 41,
@@ -179,6 +180,14 @@ struct QuestStageMsg {
     uint16_t _pad;
 };
 
+// Estado de una puerta tras usarla un jugador. Los demas ponen su copia igual.
+struct DoorStateMsg {
+    uint32_t doorId;         // FormID de la puerta
+    uint8_t  open;           // 1 = abierta
+    uint8_t  locked;         // 1 = cerrada con llave
+    uint8_t  _pad[2];
+};
+
 enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2 };
 struct WorldItemMsg {
     uint32_t playerId;
@@ -244,6 +253,9 @@ public:
     // Etapas de mision recibidas del host (cola, se vacia).
     std::vector<QuestStageMsg> PopQuestStages();
 
+    // Puertas cambiadas por otros jugadores (cola, se vacia).
+    std::vector<DoorStateMsg> PopDoors();
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -277,6 +289,7 @@ private:
     float m_playerDamage = 0.0f;              // danio a MI jugador pendiente de aplicar
     std::vector<WorldItemMsg> m_worldItems;   // cambios de objetos pendientes de aplicar
     std::vector<QuestStageMsg> m_questStages; // etapas de mision pendientes de aplicar
+    std::vector<DoorStateMsg> m_doors;        // puertas pendientes de aplicar
     WorldStateMsg m_worldState{};
     std::chrono::steady_clock::time_point m_worldStateTime{};
     bool m_hasWorldState = false;

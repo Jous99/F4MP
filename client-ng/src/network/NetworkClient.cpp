@@ -98,6 +98,7 @@ void NetworkClient::Disconnect() {
         m_playerDamage = 0.0f;
         m_worldItems.clear();
         m_questStages.clear();
+        m_doors.clear();
         m_npcLastSeen.clear();
     }
     REX::INFO("[Network] Desconectado");
@@ -161,6 +162,7 @@ void NetworkClient::OnConnStatusChanged(SteamNetConnectionStatusChangedCallback_
         m_playerDamage = 0.0f;
         m_worldItems.clear();
         m_questStages.clear();
+        m_doors.clear();
         m_npcLastSeen.clear();
             }
             break;
@@ -275,6 +277,13 @@ void NetworkClient::PumpMessages() {
                     if (m_questStages.size() < 4096)
                         m_questStages.push_back(*reinterpret_cast<const QuestStageMsg*>(payload));
                 }
+            } else if (header->type == MessageType::DoorState) {
+                const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
+                if (payloadSize >= sizeof(DoorStateMsg)) {
+                    std::lock_guard<std::mutex> lock(m_remoteMutex);
+                    if (m_doors.size() < 1024)
+                        m_doors.push_back(*reinterpret_cast<const DoorStateMsg*>(payload));
+                }
             } else if (header->type == MessageType::WorldState) {
                 const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
                 if (payloadSize >= sizeof(WorldStateMsg)) {
@@ -343,6 +352,13 @@ std::vector<QuestStageMsg> NetworkClient::PopQuestStages() {
     std::lock_guard<std::mutex> lock(m_remoteMutex);
     std::vector<QuestStageMsg> out;
     out.swap(m_questStages);
+    return out;
+}
+
+std::vector<DoorStateMsg> NetworkClient::PopDoors() {
+    std::lock_guard<std::mutex> lock(m_remoteMutex);
+    std::vector<DoorStateMsg> out;
+    out.swap(m_doors);
     return out;
 }
 

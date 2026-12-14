@@ -31,6 +31,7 @@ enum class MessageType : uint16_t {
     WorldItem = 19,         // un jugador cogio un objeto del mundo o movio cosas de un contenedor
     ChatMessage = 20,
     QuestStage = 21,        // el host difunde la etapa de una mision
+    DoorState = 22,         // un jugador abrio/cerro (o abrio la cerradura de) una puerta
     DamageDealt = 30,
     EntitySpawn = 40,
     EntityState = 41,
@@ -174,6 +175,14 @@ struct QuestStageMsg {
     uint16_t _pad;
 };
 
+// Estado de una puerta tras usarla un jugador. Los demas ponen su copia igual.
+struct DoorStateMsg {
+    uint32_t doorId;         // FormID de la puerta
+    uint8_t  open;           // 1 = abierta
+    uint8_t  locked;         // 1 = cerrada con llave
+    uint8_t  _pad[2];
+};
+
 enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2 };
 struct WorldItemMsg {
     uint32_t playerId;
@@ -257,6 +266,7 @@ private:
     void HandlePlayerDamage(HSteamNetConnection conn, const PlayerDamageMsg* msg);
     void HandleWorldItem(HSteamNetConnection conn, const WorldItemMsg* msg);
     void HandleQuestStage(HSteamNetConnection conn, const QuestStageMsg* msg);
+    void HandleDoorState(HSteamNetConnection conn, const DoorStateMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);

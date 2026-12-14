@@ -47,7 +47,7 @@ Lo indica la columna *Servidor*.
 | Hora del día | 🧪 | **Sí** | El host manda la hora cada segundo; los demás se ajustan si difiere más de ~3 min. |
 | Clima | 🧪 | **Sí** | El host manda su clima; los demás lo fuerzan. Al dejar de recibir, vuelve el clima normal. |
 | Misiones (etapas) | 🧪 | **Sí** | Mensaje `QuestStage` (21). El host revisa sus misiones cada segundo y manda las que cambian (y todas cada 15 s, para quien entra tarde). Los demás hacen `SetStage` solo hacia delante. Solo misiones con tipo (principal, facciones, secundarias, DLC), no las internas. |
-| Puertas (abiertas/cerradas/cerraduras) | ⬜ | Sí | |
+| Puertas (abiertas/cerradas/cerraduras) | 🧪 | **Sí** | Mensaje `DoorState` (22). Cuando usas una puerta se vigila 10 s y se manda cada cambio (abierta y con llave), así también cuenta abrirla con la ganzúa. Los demás hacen `SetOpenState` y `SetLocked`. |
 | Contenedores y objetos recogidos | 🧪 | **Sí** | Mensaje `WorldItem` (19), lo manda quien hace el cambio (no solo el host). Objeto cogido del mundo → los demás lo ocultan. Sacar/meter en un cofre o cadáver → los demás hacen lo mismo en su copia. Falta: soltar objetos al suelo y conservar los mods del objeto movido. |
 | Asentamientos / construcción | ⬜ | Sí | Lo más complejo; al final. |
 
@@ -58,5 +58,5 @@ Lo indica la columna *Servidor*.
 3. 🧪 Disparos y recargas (animación; falta bala/sonido)
 4. 🧪 Vida y daño (NPCs y jugadores, modo cooperativo)
 5. 🧪 Misiones
-6. 🧪 Contenedores y objetos recogidos · ⬜ puertas
+6. 🧪 Contenedores, objetos recogidos y puertas
 7. ⬜ Apariencia (requiere investigar cómo crear un NPC base por jugador)
