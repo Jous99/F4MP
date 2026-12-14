@@ -309,6 +309,15 @@ void GameServer::HandleNpcDamage(HSteamNetConnection conn, const NpcDamageMsg* m
     BroadcastMessage(MessageType::NpcDamage, msg, sizeof(NpcDamageMsg), it->second.id);
 }
 
+void GameServer::HandlePlayerDamage(HSteamNetConnection conn, const PlayerDamageMsg* msg) {
+    {
+        std::lock_guard<std::mutex> lock(m_clientsMutex);
+        if (m_clients.find(conn) == m_clients.end()) return;
+    }   // soltar el mutex: SendMessageToClient lo vuelve a coger (si no, se bloquearia)
+    // Solo al jugador herido: a los demas no les importa.
+    SendMessageToClient(msg->targetId, MessageType::PlayerDamage, msg, sizeof(PlayerDamageMsg));
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -389,6 +398,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::NpcDamage:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(NpcDamageMsg)))
                         HandleNpcDamage(msg->m_conn, reinterpret_cast<const NpcDamageMsg*>(payload));
+                    break;
+                case MessageType::PlayerDamage:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerDamageMsg)))
+                        HandlePlayerDamage(msg->m_conn, reinterpret_cast<const PlayerDamageMsg*>(payload));
                     break;
                 case MessageType::WorldState:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))

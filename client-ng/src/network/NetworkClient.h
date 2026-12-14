@@ -29,6 +29,7 @@ enum class MessageType : uint16_t {
     WorldState = 15,        // el host difunde hora y clima
     PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
     NpcDamage = 17,         // un cliente (no host) hirio a un NPC: el host aplica el danio
+    PlayerDamage = 18,      // un NPC hirio al cuerpo de un jugador en otra maquina
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -152,6 +153,14 @@ struct NpcDamageMsg {
     float amount;        // puntos de vida que perdio
 };
 
+// Un NPC hirio al CUERPO de un jugador en la maquina de otro (normalmente el host,
+// que es donde los NPCs tienen IA y atacan). El servidor se lo reenvia SOLO al
+// jugador herido, que se quita esa vida a si mismo.
+struct PlayerDamageMsg {
+    uint32_t targetId;   // id del jugador herido
+    float amount;        // vida que pierde
+};
+
 #pragma pack(pop)
 
 constexpr uint32_t PROTOCOL_VERSION = 1;
@@ -198,6 +207,9 @@ public:
     // PopActions: devuelve la cola y la vacia.
     std::vector<NpcDamageMsg> PopNpcDamage();
 
+    // Vida total que me han quitado los NPCs en otras maquinas desde la ultima llamada.
+    float PopPlayerDamage();
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -228,6 +240,7 @@ private:
     std::unordered_map<uint32_t, PlayerEquipmentMsg> m_remoteEquipment;
     std::vector<PlayerActionMsg> m_actions;   // cola de acciones pendientes
     std::vector<NpcDamageMsg> m_npcDamage;    // cola de danios a NPCs pendientes
+    float m_playerDamage = 0.0f;              // danio a MI jugador pendiente de aplicar
     WorldStateMsg m_worldState{};
     std::chrono::steady_clock::time_point m_worldStateTime{};
     bool m_hasWorldState = false;

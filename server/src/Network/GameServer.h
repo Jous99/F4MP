@@ -27,6 +27,7 @@ enum class MessageType : uint16_t {
     WorldState = 15,        // el host difunde hora y clima
     PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
     NpcDamage = 17,         // un cliente (no host) hirio a un NPC: el host aplica el danio
+    PlayerDamage = 18,      // un NPC hirio al cuerpo de un jugador en otra maquina
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -147,6 +148,14 @@ struct NpcDamageMsg {
     float amount;
 };
 
+// Un NPC hirio al CUERPO de un jugador en la maquina de otro (normalmente el host,
+// que es donde los NPCs tienen IA y atacan). El servidor se lo reenvia SOLO al
+// jugador herido, que se quita esa vida a si mismo.
+struct PlayerDamageMsg {
+    uint32_t targetId;   // id del jugador herido
+    float amount;        // vida que pierde
+};
+
 struct DamageDealtMsg {
     uint32_t attackerId;
     uint32_t targetId;
@@ -217,6 +226,7 @@ private:
     void HandleWorldState(HSteamNetConnection conn, const WorldStateMsg* msg);
     void HandlePlayerAction(HSteamNetConnection conn, const PlayerActionMsg* msg);
     void HandleNpcDamage(HSteamNetConnection conn, const NpcDamageMsg* msg);
+    void HandlePlayerDamage(HSteamNetConnection conn, const PlayerDamageMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);

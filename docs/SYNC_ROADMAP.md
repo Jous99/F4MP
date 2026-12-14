@@ -21,7 +21,7 @@ Lo indica la columna *Servidor*.
 | Arma en la mano | 🧪 | **Sí** | Arma principal aparte, **con sus mods (OMODs)**: antes se veía la versión "de fábrica". Se equipa bloqueada para que la IA no la cambie. |
 | Apariencia (cara, pelo, sexo) | ⬜ | — | Difícil: el cuerpo usa la base del jugador local (0x7). Hay que crear un NPC base por jugador. |
 | Disparos / recarga (animación) | 🧪 | **Sí** | Mensaje `PlayerAction` (16). Se detecta con `gunState` y el cuerpo recibe el evento de animación. Primera versión: el log dice qué evento acepta el juego. Aún **sin bala ni daño real**. |
-| Vida, daño y muerte de jugadores | 🟡 | — | **Modo cooperativo**: sin PvP ni fuego amigo. El cuerpo de otro jugador es inmortal en tu juego (se le devuelve la vida cada tick). Falta: que el daño que un NPC del host hace a un jugador remoto le llegue a ese jugador. |
+| Vida, daño y muerte de jugadores | 🧪 | **Sí** | **Modo cooperativo**: sin PvP ni fuego amigo. El cuerpo de otro jugador es inmortal en tu juego (se le devuelve la vida cada tick). Si quien le pegó fue un NPC (lo detecta `TESHitEvent`), esa vida se le manda al jugador con `PlayerDamage` (18) y la pierde en su juego (puede morir). |
 | Nombre sobre la cabeza | 🧪 | — | Etiqueta limpia (nombre + distancia), sin la línea verde; se desvanece con la distancia y desaparece a >150 m. |
 
 ## NPCs (host autoritativo)
@@ -52,7 +52,7 @@ Lo indica la columna *Servidor*.
 1. ✅/🧪 Ropa y armas
 2. 🧪 Hora y clima
 3. 🧪 Disparos y recargas (animación; falta bala/sonido)
-4. 🧪 Vida y daño: NPCs hecho; jugadores en modo cooperativo (falta el daño de NPC → jugador remoto)
+4. 🧪 Vida y daño (NPCs y jugadores, modo cooperativo)
 5. ⬜ Misiones
 6. ⬜ Puertas, contenedores, objetos
 7. ⬜ Apariencia (requiere investigar cómo crear un NPC base por jugador)

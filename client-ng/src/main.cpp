@@ -457,6 +457,41 @@ namespace F4MP
         return s;
     }
 
+    // Cuando un NPC golpeo por ultima vez el cuerpo de cada jugador (playerId -> momento).
+    // Lo apunta el "escuchador" de golpes (HitSink, abajo) y lo usa BodiesSync para saber
+    // si la vida que ha perdido el cuerpo es de un NPC (se le manda al jugador) o de otro
+    // jugador (fuego amigo: se ignora, estamos en modo cooperativo).
+    static std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> g_bodyNpcHitAt;
+
+    // Escuchador de golpes del juego (TESHitEvent). El juego llama a ProcessEvent cada vez
+    // que algo golpea a algo, en el hilo principal.
+    class HitSink : public RE::BSTEventSink<RE::TESHitEvent>
+    {
+    public:
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent& a_event,
+                                              RE::BSTEventSource<RE::TESHitEvent>*) override
+        {
+            auto* target = a_event.target.get();
+            auto* cause = a_event.cause.get();
+            if (!target || !cause) return RE::BSEventNotifyControl::kContinue;
+            const uint32_t tid = target->GetFormID();
+            const uint32_t cid = cause->GetFormID();
+            // Quien pega: si es mi jugador (0x14) u otro cuerpo de jugador, es fuego amigo.
+            if (cid == 0x14) return RE::BSEventNotifyControl::kContinue;
+            for (auto& [pid, fid] : g_bodies)
+                if (fid == cid) return RE::BSEventNotifyControl::kContinue;
+            // A quien pega: solo nos interesan los cuerpos de jugador.
+            for (auto& [pid, fid] : g_bodies) {
+                if (fid == tid) {
+                    g_bodyNpcHitAt[pid] = std::chrono::steady_clock::now();
+                    break;
+                }
+            }
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+    static HitSink g_hitSink;
+
     // Borra un cuerpo por API (mas fiable que comandos de consola). Disable lo oculta
     // al instante; SetWantsDelete + MarkAsDeleted hacen que el juego lo elimine y NO lo
     // guarde en la partida (los actores de placeatme son persistentes; asi evitamos que
@@ -662,6 +697,7 @@ namespace F4MP
             g_lastHeading.clear();
             g_animState.clear();
             g_equipState.clear();
+            g_bodyNpcHitAt.clear();
             return;
         }
         auto remotos = net.GetRemotePlayers();
@@ -681,11 +717,24 @@ namespace F4MP
             g_lastHeading.erase(pid);
             g_animState.erase(pid);
             g_equipState.erase(pid);
+            g_bodyNpcHitAt.erase(pid);
             REX::INFO("[F4MP] cuerpo eliminado (jugador {} desconectado, actor {:#x})", pid, fid);
         }
 
         // Acciones puntuales (disparos, recargas) llegadas desde el ultimo tick.
         const auto acciones = net.PopActions();
+
+        // Danio que me han hecho los NPCs en la maquina de otro jugador (normalmente el
+        // host, donde los NPCs atacan a mi cuerpo). Me lo quito a mi mismo.
+        if (const float danio = net.PopPlayerDamage(); danio > 0.0f) {
+            auto* yo = RE::PlayerCharacter::GetSingleton();
+            const auto* hp = HealthAV();
+            if (yo && hp && !yo->IsDead(false)) {
+                yo->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, *hp, -danio);
+                if (yo->GetActorValue(*hp) <= 0.0f && !yo->IsDead(false))
+                    yo->KillImpl(nullptr, danio, true, false);   // por si el motor no lo hace solo
+            }
+        }
 
         // 1. Mover suavemente los cuerpos hacia la posicion de su jugador.
         for (auto& [pid, fid] : g_bodies) {
@@ -699,12 +748,24 @@ namespace F4MP
             ApplyEquipment(pid, actor);
 
             // MODO COOPERATIVO: el cuerpo de otro jugador no puede morir en MI juego. Si
-            // un NPC (o una bala perdida) le quita vida aqui, se la devolvemos entera cada
-            // tick. Su vida "de verdad" es la de su propio juego.
+            // pierde vida aqui, se la devolvemos entera cada tick: su vida "de verdad" es
+            // la de su propio juego. PERO si se la ha quitado un NPC (hace < 1 s), esa
+            // perdida se la mandamos al jugador para que la sufra en su juego. Si se la ha
+            // quitado un jugador (fuego amigo), no se manda nada.
             if (const auto* hp = HealthAV()) {
                 const float maxHp = actor->GetPermanentActorValue(*hp);
-                if (maxHp > 0.0f && actor->GetActorValue(*hp) < maxHp)
+                const float cur = actor->GetActorValue(*hp);
+                if (maxHp > 0.0f && cur < maxHp) {
+                    auto hit = g_bodyNpcHitAt.find(pid);
+                    if (hit != g_bodyNpcHitAt.end() &&
+                        std::chrono::duration<float>(ahora - hit->second).count() < 1.0f) {
+                        Network::PlayerDamageMsg d{};
+                        d.targetId = pid;
+                        d.amount = maxHp - cur;
+                        net.SendPacket(Network::MessageType::PlayerDamage, &d, sizeof(d));
+                    }
                     SetHealth(actor, *hp, maxHp);
+                }
             }
 
             // Disparos / recargas recibidos para ESTE jugador.
@@ -1417,6 +1478,8 @@ namespace F4MP
 
         if (a_msg->type == F4SE::MessagingInterface::kGameDataReady) {
             if (!g_netThreadStarted.exchange(true)) {
+                // Escuchar los golpes del juego (para el danio NPC -> jugador remoto).
+                if (auto* src = RE::TESHitEvent::GetEventSource()) src->RegisterSink(&g_hitSink);
                 Network::NetworkClient::GetInstance().Initialize();
                 std::thread(NetThread).detach();
                 REX::INFO("[F4MP] red inicializada, hilo de red en marcha");
