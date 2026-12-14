@@ -5,6 +5,7 @@
 # - Etiqueta: prealpha-<numero>  (el numero sube solo en cada ejecucion)
 # - Se marca como "pre-release" para que se vea que NO es una version estable.
 # - Se guardan solo las ultimas 15 pre-alfas; las mas viejas se borran.
+# - Tambien compila y adjunta F4MP-Launcher.exe (repo F4MP/launcher).
 # - Tambien se puede lanzar a mano: Actions -> "Pre-release (pre-alfa)" -> Run workflow.
 
 name: Pre-release (pre-alfa)
@@ -86,6 +87,23 @@ jobs:
           }
           Get-ChildItem out
 
+      # ---- Launcher (repo aparte en git.joustech.space; opcional: si falla, se publica igual el mod) ----
+      - name: Compilar launcher
+        continue-on-error: true
+        shell: pwsh
+        env:
+          LAUNCHER_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+        run: |
+          # Si el repo del launcher es privado, crea el secreto LAUNCHER_TOKEN (Settings -> Secrets -> Actions)
+          $url = "https://git.joustech.space/F4MP/launcher.git"
+          if ($env:LAUNCHER_TOKEN) { $url = "https://oauth2:$($env:LAUNCHER_TOKEN)@git.joustech.space/F4MP/launcher.git" }
+          git clone --depth 1 $url launcher-src
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo clonar el launcher" }
+          cmd /c "launcher-src\build.bat nopause"
+          if ($LASTEXITCODE -ne 0) { throw "El launcher no compilo" }
+          Copy-Item launcher-src/bin/F4MP-Launcher.exe out/
+          Get-ChildItem out
+
       - name: Publicar pre-release
         uses: softprops/action-gh-release@v2
         with:
@@ -97,7 +115,10 @@ jobs:
           body: |
             Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit ${{ github.sha }}.
             Puede tener fallos. Instalala con el launcher de F4MP o copia F4MPClient.dll en `Fallout 4\Data\F4SE\Plugins`.
-          files: out/*.zip
+            Descarga F4MP-Launcher.exe para instalar y actualizar el mod automaticamente.
+          files: |
+            out/*.zip
+            out/F4MP-Launcher.exe
 
       - name: Borrar pre-alfas antiguas (se quedan las ultimas ${{ env.KEEP }})
         shell: pwsh
