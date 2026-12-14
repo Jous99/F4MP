@@ -4,7 +4,7 @@
 #
 # - Etiqueta: prealpha-<numero>  (el numero sube solo en cada ejecucion)
 # - Se publica como release normal (latest) para que el launcher lo detecte; el nombre indica que es pre-alfa.
-# - Se guardan solo las ultimas 15 pre-alfas; las mas viejas se borran.
+# - NUNCA se borran releases antiguas: se quedan todas.
 # - Tambien compila y adjunta F4MP-Launcher.exe (repo F4MP/launcher).
 # - Tambien se puede lanzar a mano: Actions -> "Pre-release (pre-alfa)" -> Run workflow.
 
@@ -20,17 +20,16 @@ on:
       - '.github/workflows/prerelease.yml'
   workflow_dispatch:
 
-# Si llegan dos pushes seguidos, cancela la compilacion vieja y publica solo la nueva.
+# Si llegan dos pushes seguidos, la segunda compilacion espera a que acabe la primera (cada push tiene su release).
 concurrency:
   group: prerelease
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write   # para crear la etiqueta y el release
 
 env:
   TAG: prealpha-${{ github.run_number }}
-  KEEP: 15
 
 jobs:
   prerelease:
@@ -120,16 +119,3 @@ jobs:
           files: |
             out/*.zip
             out/F4MP-Launcher.exe
-
-      - name: Borrar pre-alfas antiguas (se quedan las ultimas ${{ env.KEEP }})
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $rels = gh release list --repo $env:GITHUB_REPOSITORY --limit 200 --json tagName,createdAt | ConvertFrom-Json
-          $old = $rels | Where-Object { $_.tagName -like 'prealpha-*' } |
-                 Sort-Object createdAt -Descending | Select-Object -Skip ([int]$env:KEEP)
-          foreach ($r in $old) {
-            Write-Host "Borrando $($r.tagName)"
-            gh release delete $r.tagName --repo $env:GITHUB_REPOSITORY --yes --cleanup-tag
-          }
