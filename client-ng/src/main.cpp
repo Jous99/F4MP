@@ -508,7 +508,7 @@ namespace F4MP
                 for (auto& [pid, fid] : g_bodies) {
                     if (fid == cid) {
                         const auto& h = a_event.hitData;
-                        g_friendlyHeal += std::max(h.healthDamage, h.totalDamage);
+                        g_friendlyHeal += (std::max)(h.healthDamage, h.totalDamage);   // (std::max) entre parentesis: Windows.h define una macro "max" que lo rompe
                         break;
                     }
                 }
