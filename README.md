@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="docs/logo/f4mp_256.png" alt="F4MP" width="160">
+
 # F4MP — Fallout 4 Multiplayer
 
 **A multiplayer mod for Fallout 4 Next-Gen & Anniversary Edition, built as an F4SE plugin on CommonLibF4.**
