@@ -77,7 +77,8 @@ Install these mods in order:
 
 ### Client (`client-ng/`)
 
-Requirements: **Visual Studio 2022** ("Desktop development with C++") and **xmake** (`winget install xmake`).
+Requirements: **Visual Studio 2022** ("Desktop development with C++"), **xmake** and **Git**.
+On a new PC, run `instalar_dependencias.bat` once: it installs all three with `winget`.
 
 ```bat
 git clone --recursive <repo-url>
@@ -222,7 +223,8 @@ Instala estos mods en este orden:
 
 ### Cliente (`client-ng/`)
 
-Requisitos: **Visual Studio 2022** ("Desarrollo para el escritorio con C++") y **xmake** (`winget install xmake`).
+Requisitos: **Visual Studio 2022** ("Desarrollo para el escritorio con C++"), **xmake** y **Git**.
+En un PC nuevo, ejecuta una vez `instalar_dependencias.bat`: instala los tres con `winget`.
 
 ```bat
 git clone --recursive <url-del-repo>
