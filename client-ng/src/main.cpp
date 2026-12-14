@@ -208,7 +208,16 @@ namespace F4MP
     // estado cambia, en vez de cada tick (si no, el grafo no avanzaria nunca).
     struct BodyAnimState { bool moving = false; bool sprinting = false; bool init = false;
                            bool weaponDrawn = false; bool jumping = false; bool sneaking = false;
-                           float smoothSpeed = 0.0f; float aimX = 0.0f; float aimY = 0.0f; };
+                           float smoothSpeed = 0.0f; float aimX = 0.0f; float aimY = 0.0f;
+                           // --- agacharse (anti-parpadeo) ---
+                           bool sneakRx = false;      // ultimo valor recibido por red
+                           std::chrono::steady_clock::time_point sneakRxSince{};  // desde cuando no cambia
+                           std::chrono::steady_clock::time_point lastSneakFix{};  // ultima re-afirmacion
+                           int sneakFixes = 0;        // re-afirmaciones en el ultimo segundo (log)
+                           // --- salto ---
+                           std::chrono::steady_clock::time_point jumpSince{};     // cuando despego
+                           bool jumpTimedOut = false; // forzamos aterrizaje por tiempo (no re-despegar)
+                         };
     static std::unordered_map<uint32_t, BodyAnimState> g_animState;
     static bool g_lastOkSpeed = false, g_lastOkDir = false;       // retorno de SetGraphVariable (debug)
     static bool g_graphDumped = false;                            // ya volcamos las variables del grafo?
@@ -364,18 +373,37 @@ namespace F4MP
             const bool wantSprint = st.sprinting? (st.smoothSpeed > 250.0f) : (st.smoothSpeed > 340.0f);
 
             actor->SetGraphVariableBool("IsSprinting", wantSprint);
-            // Agacharse: variables cada frame + EVENTO en la transicion (la variable sola no
-            // basta; el grafo entra en modo agachado con el evento, como andar con moveStart).
-            actor->SetGraphVariableBool("IsSneaking", rp.isSneaking);
-            actor->SetGraphVariableBool("bIsSneaking", rp.isSneaking);
-            // Re-afirmar el ESTADO agachado CADA frame: si solo se pone al cambiar, el cuerpo
-            // se vuelve a levantar solo. Asi se mantiene agachado mientras el jugador lo este.
-            if (actor->IsSneaking() != rp.isSneaking) {
-                actor->SetSneaking(rp.isSneaking);
+            // ---- AGACHARSE (sin parpadeo) ----
+            // Antes: si el cuerpo no estaba agachado, llamabamos a SetSneaking CADA frame
+            // (60 veces/s). Pero la IA del cuerpo lo vuelve a levantar, asi que se peleaban:
+            // nosotros "agachate", la IA "levantate"... y la animacion se reiniciaba sin parar
+            // (el "bug" que se veia). Ahora:
+            //  1) FILTRO: solo aceptamos un cambio de agachado si lleva 100 ms estable. Un
+            //     paquete suelto con otro valor ya no provoca levantarse/agacharse.
+            //  2) En el CAMBIO: SetSneaking + evento SneakStart/SneakStop, una sola vez.
+            //  3) Si la IA lo levanta igualmente, lo re-afirmamos como mucho cada 0,5 s, no
+            //     cada frame, para que la animacion tenga tiempo de verse.
+            if (rp.isSneaking != st.sneakRx) {
+                st.sneakRx = rp.isSneaking;
+                st.sneakRxSince = ahora;
             }
-            if (st.sneaking != rp.isSneaking) {
-                actor->NotifyAnimationGraphImpl(rp.isSneaking ? "SneakStart" : "SneakStop");
-                st.sneaking = rp.isSneaking;
+            const bool sneakEstable = std::chrono::duration<float>(ahora - st.sneakRxSince).count() > 0.10f;
+            const bool sneakObjetivo = sneakEstable ? st.sneakRx : st.sneaking;
+
+            // Las VARIABLES del grafo si se ponen cada frame: solo son datos, no reinician nada.
+            actor->SetGraphVariableBool("IsSneaking", sneakObjetivo);
+            actor->SetGraphVariableBool("bIsSneaking", sneakObjetivo);
+
+            if (sneakObjetivo != st.sneaking) {
+                if (actor->IsSneaking() != sneakObjetivo) actor->SetSneaking(sneakObjetivo);
+                actor->NotifyAnimationGraphImpl(sneakObjetivo ? "SneakStart" : "SneakStop");
+                st.sneaking = sneakObjetivo;
+                st.lastSneakFix = ahora;
+            } else if (actor->IsSneaking() != sneakObjetivo &&
+                       std::chrono::duration<float>(ahora - st.lastSneakFix).count() > 0.5f) {
+                actor->SetSneaking(sneakObjetivo);
+                st.lastSneakFix = ahora;
+                st.sneakFixes++;
             }
 
             // Arma en mano: al cambiar, desenfundar/enfundar (cambia la postura del cuerpo).
@@ -401,18 +429,42 @@ namespace F4MP
 
             // Salto: variable cada frame + evento al despegar. Probamos varios nombres de
             // evento y registramos cual es valido (return true) para quedarnos con ese.
-            actor->SetGraphVariableBool("bInJumpState", rp.isJumping);
-            actor->SetGraphVariableBool("IsJumping", rp.isJumping);
-            if (st.jumping != rp.isJumping) {
-                if (rp.isJumping) {
-                    bool a = actor->NotifyAnimationGraphImpl("JumpUp");
-                    bool b = actor->NotifyAnimationGraphImpl("jumpStart");
-                    bool c = actor->NotifyAnimationGraphImpl("JumpStandingStart");
-                    bool d = actor->NotifyAnimationGraphImpl("JumpDirectionalStart");
-                    REX::INFO("[F4MP] jump eventos: JumpUp={} jumpStart={} JumpStandingStart={} JumpDirectionalStart={}",
-                        a, b, c, d);
+            // SALTO INFINITO (bug): al despegar mandabamos el evento de salto, pero al ATERRIZAR
+            // no mandabamos nada. Poner IsJumping=false no basta: el grafo se queda en el estado
+            // "en el aire" esperando un evento de aterrizaje que nunca llegaba.
+            // Arreglo: (1) al despegar, mandamos SOLO el primer evento que el grafo acepte (antes
+            // mandabamos 4 seguidos y se pisaban); (2) al aterrizar mandamos el aterrizaje y
+            // devolvemos el grafo a andar/parado; (3) seguro: si el "salto" dura mas de 2 s
+            // (paquete perdido), forzamos el aterrizaje.
+            if (!rp.isJumping) st.jumpTimedOut = false;   // ya aterrizo de verdad: rearmar
+            if (st.jumping && rp.isJumping &&
+                std::chrono::duration<float>(ahora - st.jumpSince).count() > 2.0f)
+                st.jumpTimedOut = true;               // seguro anti-salto-infinito
+            // Si lo forzamos, ignoramos ese salto hasta que el emisor aterrice (si no,
+            // volveria a "despegar" en el siguiente frame).
+            const bool saltando = rp.isJumping && !st.jumpTimedOut;
+            actor->SetGraphVariableBool("bInJumpState", saltando);
+            actor->SetGraphVariableBool("IsJumping", saltando);
+            if (st.jumping != saltando) {
+                if (saltando) {
+                    // La cadena de "else if" se para en el primer evento aceptado: solo se manda UNO.
+                    const char* usado = "ninguno";
+                    if      (actor->NotifyAnimationGraphImpl("JumpUp"))               usado = "JumpUp";
+                    else if (actor->NotifyAnimationGraphImpl("jumpStart"))            usado = "jumpStart";
+                    else if (actor->NotifyAnimationGraphImpl("JumpStandingStart"))    usado = "JumpStandingStart";
+                    else if (actor->NotifyAnimationGraphImpl("JumpDirectionalStart")) usado = "JumpDirectionalStart";
+                    st.jumpSince = ahora;
+                    REX::INFO("[F4MP] salto: despegue con evento {}", usado);
+                } else {
+                    // Aterrizaje: probamos los nombres tipicos y apuntamos cual acepta el grafo.
+                    const bool l1 = actor->NotifyAnimationGraphImpl("JumpLand");
+                    const bool l2 = actor->NotifyAnimationGraphImpl("jumpLand");
+                    const bool l3 = actor->NotifyAnimationGraphImpl("JumpLandEnd");
+                    // Volver a la locomocion normal segun si se esta moviendo o no.
+                    actor->NotifyAnimationGraphImpl(st.moving ? "moveStart" : "moveStop");
+                    REX::INFO("[F4MP] salto: aterrizaje JumpLand={} jumpLand={} JumpLandEnd={}", l1, l2, l3);
                 }
-                st.jumping = rp.isJumping;
+                st.jumping = saltando;
             }
 
             // Log throttled (1/s): mide el DESFASE cuerpo vs objetivo (para diagnosticar
@@ -431,8 +483,11 @@ namespace F4MP
                 const bool hasCC = actor->currentProcess && actor->currentProcess->middleHigh &&
                                    actor->currentProcess->middleHigh->charController.get();
                 bool gSneak = false; actor->GetGraphVariableImplBool("IsSneaking", gSneak);
-                REX::INFO("[F4MP] jug {} | recibida={:.0f} | Speed={:.1f} | snkRx={} snkBody={} snkGrafo={} | salto={}",
-                    pid, it->second.speed, gSpeed, rp.isSneaking, actor->IsSneaking(), gSneak, rp.isJumping);
+                // reafirm = cuantas veces tuvimos que volver a agachar al cuerpo porque su IA
+                // lo levanto. Si sale alto (>2) mientras estas agachado, la IA sigue peleando.
+                REX::INFO("[F4MP] jug {} | recibida={:.0f} | Speed={:.1f} | snkRx={} snkBody={} snkGrafo={} reafirm={} | salto={}",
+                    pid, it->second.speed, gSpeed, rp.isSneaking, actor->IsSneaking(), gSneak, st.sneakFixes, rp.isJumping);
+                st.sneakFixes = 0;
             }
         }
 
