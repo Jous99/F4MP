@@ -1,15 +1,17 @@
 # Publica automaticamente una version de PRUEBA (pre-alfa) en GitHub Releases
-# cada vez que llega a main un cambio en el cliente o en el servidor.
+# y TAMBIEN en git.joustech.space, cada vez que llega a main un cambio en el cliente o en el servidor.
 # El launcher (repo F4MP/launcher) descarga de aqui el zip F4MP-Client-*.zip.
 #
 # - Etiqueta: prealpha-<numero>  (el numero sube solo en cada ejecucion)
 # - Se publica como release normal (latest) para que el launcher lo detecte; el nombre indica que es pre-alfa.
 # - NUNCA se borran releases antiguas: se quedan todas.
 # - Tambien compila y adjunta F4MP-Launcher.exe (repo F4MP/launcher).
+# - Necesita el secreto JOUSTECH_TOKEN: token de git.joustech.space con permiso de escritura en
+#   repositorios (crea la etiqueta y la release alli; lee el repo del launcher).
 # - Tambien se puede lanzar a mano: Actions -> "Pre-release (pre-alfa)" -> Run workflow.
-
+ 
 name: Pre-release (pre-alfa)
-
+ 
 on:
   push:
     branches: [main]
@@ -19,38 +21,38 @@ on:
       - 'server/**'
       - '.github/workflows/prerelease.yml'
   workflow_dispatch:
-
+ 
 # Si llegan dos pushes seguidos, la segunda compilacion espera a que acabe la primera (cada push tiene su release).
 concurrency:
   group: prerelease
   cancel-in-progress: false
-
+ 
 permissions:
   contents: write   # para crear la etiqueta y el release
-
+ 
 env:
   TAG: prealpha-${{ github.run_number }}
-
+ 
 jobs:
   prerelease:
     runs-on: windows-latest
-
+ 
     steps:
       - name: Checkout (con submodulos)
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
+ 
       - name: Preparar MSVC (x64)
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-
+ 
       - name: Instalar xmake
         uses: xmake-io/github-action-setup-xmake@v1
         with:
           xmake-version: latest
-
+ 
       # ---- Cliente (obligatorio: sin el no hay release) ----
       - name: Compilar cliente (xmake)
         shell: cmd
@@ -58,7 +60,7 @@ jobs:
           cd client-ng
           xmake f -y -m releasedbg
           xmake -y
-
+ 
       # ---- Servidor (opcional: si falla, se publica igual el cliente) ----
       - name: Compilar servidor
         id: server
@@ -66,17 +68,17 @@ jobs:
         run: |
           cmake -S server -B server/build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build server/build
-
+ 
       - name: Empaquetar
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release/client, release/server, out | Out-Null
-
+ 
           $dll = Get-ChildItem -Path client-ng/build -Recurse -Filter F4MPClient.dll | Select-Object -First 1
           if (-not $dll) { throw "No se encontro F4MPClient.dll (fallo la compilacion del cliente)" }
           Copy-Item $dll.FullName release/client/
           Compress-Archive -Path release/client/* -DestinationPath "out/F4MP-Client-$env:TAG.zip" -Force
-
+ 
           if (Test-Path server/build/F4MPServer.exe) {
             Copy-Item server/build/F4MPServer.exe release/server/
             Copy-Item third_party/win-x64/bin/*.dll release/server/ -ErrorAction SilentlyContinue
@@ -85,24 +87,38 @@ jobs:
             Write-Warning "El servidor no compilo: este release solo lleva el cliente."
           }
           Get-ChildItem out
-
+ 
       # ---- Launcher (repo aparte en git.joustech.space; opcional: si falla, se publica igual el mod) ----
       - name: Compilar launcher
         continue-on-error: true
         shell: pwsh
         env:
           LAUNCHER_TOKEN: ${{ secrets.LAUNCHER_TOKEN }}
+          JOUSTECH_TOKEN: ${{ secrets.JOUSTECH_TOKEN }}
         run: |
-          # Si el repo del launcher es privado, crea el secreto LAUNCHER_TOKEN (Settings -> Secrets -> Actions)
+          # Usa LAUNCHER_TOKEN o, si no existe, JOUSTECH_TOKEN
+          $tok = $env:LAUNCHER_TOKEN; if (-not $tok) { $tok = $env:JOUSTECH_TOKEN }
           $url = "https://git.joustech.space/F4MP/launcher.git"
-          if ($env:LAUNCHER_TOKEN) { $url = "https://oauth2:$($env:LAUNCHER_TOKEN)@git.joustech.space/F4MP/launcher.git" }
+          if ($tok) { $url = "https://$($tok)@git.joustech.space/F4MP/launcher.git" }
           git clone --depth 1 $url launcher-src
           if ($LASTEXITCODE -ne 0) { throw "No se pudo clonar el launcher" }
           cmd /c "launcher-src\build.bat nopause"
           if ($LASTEXITCODE -ne 0) { throw "El launcher no compilo" }
           Copy-Item launcher-src/bin/F4MP-Launcher.exe out/
           Get-ChildItem out
-
+ 
+      # ---- El espejo git.joustech.space -> GitHub borra las etiquetas que solo existen en GitHub,
+      #      y una release sin etiqueta pasa a borrador. Por eso la etiqueta se crea TAMBIEN alli. ----
+      - name: Guardar la etiqueta en git.joustech.space (para que el espejo no la borre)
+        shell: pwsh
+        env:
+          JOUSTECH_TOKEN: ${{ secrets.JOUSTECH_TOKEN }}
+        run: |
+          if (-not $env:JOUSTECH_TOKEN) { throw "Falta el secreto JOUSTECH_TOKEN (token de git.joustech.space con permiso de escritura). Sin el, el espejo borraria esta release." }
+          git tag $env:TAG $env:GITHUB_SHA
+          git push "https://$($env:JOUSTECH_TOKEN)@git.joustech.space/F4MP/F4MP.git" "refs/tags/$($env:TAG)"
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo subir la etiqueta a git.joustech.space" }
+ 
       - name: Publicar release
         uses: softprops/action-gh-release@v2
         with:
@@ -119,3 +135,25 @@ jobs:
           files: |
             out/*.zip
             out/F4MP-Launcher.exe
+ 
+      # ---- Publicar la MISMA release tambien en git.joustech.space (API de Gitea/Forgejo) ----
+      - name: Publicar release en git.joustech.space
+        shell: pwsh
+        env:
+          JOUSTECH_TOKEN: ${{ secrets.JOUSTECH_TOKEN }}
+        run: |
+          $api = "https://git.joustech.space/api/v1/repos/F4MP/F4MP"
+          $h = @{ Authorization = "token $env:JOUSTECH_TOKEN" }
+          $body = @{
+            tag_name   = $env:TAG
+            name       = "F4MP pre-alfa ${{ github.run_number }}"
+            body       = "Version de PRUEBA (pre-alfa), compilada automaticamente desde el commit $env:GITHUB_SHA.`nTambien en https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG"
+            draft      = $false
+            prerelease = $false
+          } | ConvertTo-Json
+          $rel = Invoke-RestMethod -Method Post -Uri "$api/releases" -Headers $h -ContentType "application/json; charset=utf-8" -Body $body
+          foreach ($f in Get-ChildItem out -File) {
+            Write-Host "Subiendo $($f.Name)"
+            Invoke-RestMethod -Method Post -Uri "$api/releases/$($rel.id)/assets?name=$($f.Name)" -Headers $h -Form @{ attachment = $f }
+          }
+ 
