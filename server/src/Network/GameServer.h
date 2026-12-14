@@ -141,6 +141,10 @@ struct NpcStateMsg {
     bool isSneaking;
     bool isDead;
     float health;
+    uint8_t weaponDrawn;
+    uint8_t gun;
+    uint8_t inCombat;
+    uint8_t _pad;
 };
 
 // Danio que un cliente (no host) hizo a un NPC. El servidor solo lo reenvia: el host

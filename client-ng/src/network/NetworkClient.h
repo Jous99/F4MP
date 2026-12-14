@@ -145,6 +145,10 @@ struct NpcStateMsg {
     bool isSneaking;
     bool isDead;         // el host lo tiene muerto
     float health;        // vida ACTUAL del NPC en el host (actor value "Health")
+    uint8_t weaponDrawn; // 1 = lleva el arma desenfundada
+    uint8_t gun;         // 0 = nada, 1 = disparando, 2 = recargando (como PlayerActionType)
+    uint8_t inCombat;    // 1 = esta en combate en el host
+    uint8_t _pad;
 };
 
 // Un cliente que NO es host hirio a un NPC. Como el host manda sobre los NPCs, el

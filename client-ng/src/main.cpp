@@ -1189,6 +1189,11 @@ namespace F4MP
         // --- vida ---
         float lastHp = 0.0f;        // vida que le pusimos en el tick anterior (la del host)
         bool hpInit = false;        // ya le hemos puesto la vida del host al menos una vez?
+        // --- combate ---
+        bool weaponDrawn = false;   // ultimo estado de arma que le aplicamos
+        uint8_t lastGun = 0;        // ultimo gun recibido (para detectar cuando EMPIEZA a disparar)
+        std::chrono::steady_clock::time_point lastFire{};    // ultimo disparo reproducido
+        std::chrono::steady_clock::time_point lastDrawFix{}; // ultima vez que re-afirmamos el arma
     };
     static std::unordered_map<uint32_t, NpcDriveState> g_drivenNpcs;
 
@@ -1283,6 +1288,12 @@ namespace F4MP
             // recompilar el servidor (solo reenvia los bytes tal cual).
             msg.isDead = actor->IsDead(false);
             msg.health = hp ? actor->GetActorValue(*hp) : 0.0f;
+            // Combate: arma fuera, si esta disparando/recargando y si esta peleando.
+            msg.weaponDrawn = actor->GetWeaponMagicDrawn() ? 1 : 0;
+            const RE::GUN_STATE g = actor->gunState;
+            msg.gun = (g == RE::GUN_STATE::kFire || g == RE::GUN_STATE::kFireSighted) ? 1
+                    : (g == RE::GUN_STATE::kReloading) ? 2 : 0;
+            msg.inCombat = actor->IsInCombat() ? 1 : 0;
             net.SendPacket(Network::MessageType::NpcState, &msg, sizeof(msg));
             count++;
             return RE::BSContainer::ForEachResult::kContinue;
@@ -1389,6 +1400,34 @@ namespace F4MP
                 SetHealth(actor, *hp, s.health);
                 st.lastHp = s.health;
                 st.hpInit = true;
+            }
+
+            // ---- COMBATE (visual) ----
+            // En mi juego el NPC no tiene IA (la apagamos), asi que no desenfunda ni dispara
+            // solo. El host nos dice que esta haciendo y lo imitamos con animaciones:
+            //  - arma fuera/dentro: DrawWeaponMagicHands, y lo re-afirmamos cada 0,5 s
+            //    porque su paquete de "no hacer nada" tiende a guardarla.
+            //  - disparo: al EMPEZAR a disparar y luego cada 120 ms mientras siga (armas
+            //    automaticas), igual que con los jugadores (PlayAction).
+            // Las balas de verdad solo existen en el host; el danio que hacen a un jugador
+            // le llega por PlayerDamage.
+            {
+                const bool quiereArma = s.weaponDrawn != 0;
+                if (quiereArma != st.weaponDrawn ||
+                    (quiereArma && !actor->GetWeaponMagicDrawn() &&
+                     std::chrono::duration<float>(ahora - st.lastDrawFix).count() > 0.5f)) {
+                    actor->DrawWeaponMagicHands(quiereArma);
+                    st.weaponDrawn = quiereArma;
+                    st.lastDrawFix = ahora;
+                }
+                if (s.gun == 1 && (st.lastGun != 1 ||
+                    std::chrono::duration<float>(ahora - st.lastFire).count() > 0.12f)) {
+                    PlayAction(actor, static_cast<uint8_t>(Network::PlayerActionType::Fire));
+                    st.lastFire = ahora;
+                }
+                if (s.gun == 2 && st.lastGun != 2)
+                    PlayAction(actor, static_cast<uint8_t>(Network::PlayerActionType::Reload));
+                st.lastGun = s.gun;
             }
 
             // ---- PREDICCION entre paquetes ----

@@ -33,9 +33,12 @@ Lo indica la columna *Servidor*.
 | Animación (andar/correr/sigilo) | ✅ | — | |
 | Muerte | 🧪 | — | `isDead` en `NpcState` (commit `0f37ef5`). |
 | Vida y daño | 🧪 | **Sí** | `NpcState` lleva la vida del host (`health`). Si un no-host hiere a un NPC, manda la diferencia al host con `NpcDamage` (17) y el host la aplica; si lo mata de un golpe, el host también lo mata. |
-| Combate (a quién atacan) | ⬜ | Sí | |
+| Combate visual (arma fuera, disparos, recargas) | 🧪 | **Sí** | `NpcState` lleva `weaponDrawn`, `gun` e `inCombat`. En los clientes el NPC desenfunda y reproduce los disparos/recargas del host. Las balas reales solo existen en el host. |
+| El jugador remoto como objetivo | 🧪 | — | En el host, los NPCs atacan al cuerpo del jugador remoto como a cualquier jugador; el daño le llega por `PlayerDamage`. |
+| Loot de cadáveres | 🧪 | — | Cubierto por la sincronización de contenedores (`WorldItem`). |
+| Diálogos y escenas | ⬜ | Sí | Cada jugador habla con su copia del NPC; las consecuencias llegan por las misiones. Sincronizar el audio/subtítulos es para más adelante. |
 | Devolver la IA al salir de rango | 🟡 | — | Se suelta la animación y `forceSneak`; falta reactivar su paquete de IA. |
-| NPCs creados en partida (FormID ≥ 0xFF000000) | ⬜ | Sí | |
+| NPCs creados en partida (FormID ≥ 0xFF000000) | ⬜ | Sí | Encuentros aleatorios, spawns de scripts. El host debe mandar su objeto base y los clientes crear uno igual y emparejarlos. |
 
 ## Mundo
 
