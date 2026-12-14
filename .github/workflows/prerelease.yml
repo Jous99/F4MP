@@ -1,4 +1,5 @@
 # Publica automaticamente una version de PRUEBA (pre-alfa) en GitHub Releases
+# ES EL UNICO WORKFLOW: compila cliente, servidor y launcher y publica en GitHub y git.joustech.space.
 # y TAMBIEN en git.joustech.space, cada vez que llega a main un cambio en el cliente o en el servidor.
 # El launcher (repo F4MP/launcher) descarga de aqui el zip F4MP-Client-*.zip.
 #
@@ -8,17 +9,18 @@
 # - Tambien compila y adjunta F4MP-Launcher.exe (repo F4MP/launcher).
 # - Necesita el secreto JOUSTECH_TOKEN: token de git.joustech.space con permiso de escritura en
 #   repositorios (crea la etiqueta y la release alli; lee el repo del launcher).
-# - Tambien se puede lanzar a mano: Actions -> "Pre-release (pre-alfa)" -> Run workflow.
+# - Tambien se puede lanzar a mano: Actions -> "Release F4MP (pre-alfa)" -> Run workflow.
  
-name: Pre-release (pre-alfa)
+name: Release F4MP (pre-alfa)
  
 on:
   push:
     branches: [main]
     paths:
-      - 'client-ng/src/**'
-      - 'client-ng/xmake.lua'
+      - 'client-ng/**'
+      - '!client-ng/**/*.md'
       - 'server/**'
+      - 'third_party/**'
       - '.github/workflows/prerelease.yml'
   workflow_dispatch:
  
