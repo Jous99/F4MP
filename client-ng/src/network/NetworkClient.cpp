@@ -229,6 +229,14 @@ void NetworkClient::PumpMessages() {
                         m_remoteEquipment[eq->playerId] = *eq;
                     }
                 }
+            } else if (header->type == MessageType::WorldState) {
+                const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
+                if (payloadSize >= sizeof(WorldStateMsg)) {
+                    std::lock_guard<std::mutex> lock(m_remoteMutex);
+                    m_worldState = *reinterpret_cast<const WorldStateMsg*>(payload);
+                    m_worldStateTime = std::chrono::steady_clock::now();
+                    m_hasWorldState = true;
+                }
             } else if (header->type == MessageType::Disconnect) {
                 // El servidor avisa de que un jugador se fue: lo eliminamos ya, para que
                 // su cuerpo se despawnee al instante (sin esperar al timeout de 5 s).
@@ -255,6 +263,14 @@ void NetworkClient::PumpMessages() {
         }
         msg->Release();
     }
+}
+
+bool NetworkClient::GetWorldState(WorldStateMsg& out) {
+    std::lock_guard<std::mutex> lock(m_remoteMutex);
+    if (!m_hasWorldState) return false;
+    if (std::chrono::steady_clock::now() - m_worldStateTime > std::chrono::seconds(5)) return false;
+    out = m_worldState;
+    return true;
 }
 
 bool NetworkClient::GetEquipment(uint32_t playerId, PlayerEquipmentMsg& out) {

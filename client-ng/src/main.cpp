@@ -112,6 +112,61 @@ namespace F4MP
         }
     }
 
+    // ================= MUNDO: hora y clima (host autoritativo) =================
+    // HOST: manda su hora y su clima.
+    static void BroadcastWorldState()
+    {
+        auto& net = Network::NetworkClient::GetInstance();
+        if (!net.IsConnected() || !g_isHost) return;
+        auto* cal = RE::Calendar::GetSingleton();
+        auto* sky = RE::Sky::GetSingleton();
+        if (!cal || !cal->gameHour || !cal->gameDaysPassed) return;
+        Network::WorldStateMsg w{};
+        w.gameHour = cal->gameHour->GetValue();
+        w.gameDaysPassed = cal->gameDaysPassed->GetValue();
+        w.weatherFormId = (sky && sky->currentWeather) ? sky->currentWeather->GetFormID() : 0;
+        net.SendPacket(Network::MessageType::WorldState, &w, sizeof(w));
+    }
+
+    // CLIENTE: pone su hora y su clima como los del host.
+    static void ApplyWorldState()
+    {
+        static bool s_forzado = false;          // hemos forzado un clima?
+        static uint32_t s_climaForzado = 0;
+        auto& net = Network::NetworkClient::GetInstance();
+        Network::WorldStateMsg w{};
+        auto* sky = RE::Sky::GetSingleton();
+        if (g_isHost || !net.IsConnected() || !net.GetWorldState(w)) {
+            // No hay host mandando: devolver el clima a la normalidad (si lo habiamos tocado).
+            if (s_forzado && sky) { sky->ResetWeather(); s_forzado = false; s_climaForzado = 0;
+                REX::INFO("[F4MP] mundo: sin host, clima normal otra vez"); }
+            return;
+        }
+        auto* cal = RE::Calendar::GetSingleton();
+        if (cal && cal->gameHour && cal->gameDaysPassed) {
+            // Hora: solo corregimos si la diferencia es > 0,05 h (3 minutos de juego). Cada
+            // juego avanza su reloj por su cuenta, asi que pequenas diferencias son normales
+            // y corregirlas cada segundo haria "saltar" las sombras.
+            float diff = std::fabs(cal->gameHour->value - w.gameHour);
+            if (diff > 12.0f) diff = 24.0f - diff;    // 23:59 vs 00:01 = 2 minutos, no 24 h
+            if (diff > 0.05f) {
+                cal->gameHour->value = w.gameHour;
+                cal->gameDaysPassed->value = w.gameDaysPassed;
+            }
+        }
+        // Clima: si el del host es distinto, lo forzamos (una vez por cambio).
+        if (sky && w.weatherFormId && w.weatherFormId != s_climaForzado) {
+            auto* f = RE::TESForm::GetFormByID(w.weatherFormId);
+            auto* weather = f ? f->As<RE::TESWeather>() : nullptr;
+            if (weather) {
+                sky->ForceWeather(weather, true);
+                s_forzado = true;
+                s_climaForzado = w.weatherFormId;
+                REX::INFO("[F4MP] mundo: clima del host {:#x} aplicado", w.weatherFormId);
+            }
+        }
+    }
+
     // ---- Hilo de red: procesa mensajes, envia la posicion y sincroniza cuerpos ----
     static void NetThread()
     {
@@ -188,6 +243,15 @@ namespace F4MP
                 if (duration_cast<milliseconds>(now - lastSync).count() >= 16) {
                     lastSync = now;
                     F4SE::GetTaskInterface()->AddTask([]() { BodiesSync(); });
+                }
+
+                // Mundo (hora y clima): 1 vez por segundo basta, cambian despacio.
+                static auto lastWorld = now;
+                if (duration_cast<milliseconds>(now - lastWorld).count() >= 1000) {
+                    lastWorld = now;
+                    F4SE::GetTaskInterface()->AddTask([]() {
+                        if (g_isHost) BroadcastWorldState(); else ApplyWorldState();
+                    });
                 }
 
                 // Equipo: comprobar 2 veces por segundo si ha cambiado (leer el inventario

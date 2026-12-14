@@ -283,6 +283,14 @@ void GameServer::HandlePlayerEquipment(HSteamNetConnection conn, const PlayerEqu
     BroadcastMessage(MessageType::PlayerEquipment, &out, sizeof(out), it->second.id);
 }
 
+void GameServer::HandleWorldState(HSteamNetConnection conn, const WorldStateMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    // Lo manda el host: el servidor no tiene motor de juego, solo lo reenvia al resto.
+    BroadcastMessage(MessageType::WorldState, msg, sizeof(WorldStateMsg), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -354,6 +362,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::PlayerEquipment:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerEquipmentMsg)))
                         HandlePlayerEquipment(msg->m_conn, reinterpret_cast<const PlayerEquipmentMsg*>(payload));
+                    break;
+                case MessageType::WorldState:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))
+                        HandleWorldState(msg->m_conn, reinterpret_cast<const WorldStateMsg*>(payload));
                     break;
                 case MessageType::ChatMessage:
                     HandleChatMessage(msg->m_conn, reinterpret_cast<const ChatMessageMsg*>(payload));

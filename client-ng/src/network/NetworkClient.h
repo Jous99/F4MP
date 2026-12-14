@@ -25,6 +25,7 @@ enum class MessageType : uint16_t {
     PlayerAnimation = 12,
     PlayerAppearance = 13,
     PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
+    WorldState = 15,        // el host difunde hora y clima
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -96,6 +97,14 @@ struct PlayerEquipmentMsg {
     uint32_t items[32];
 };
 
+// Estado del mundo que difunde el HOST cada segundo: hora y clima. Los demas clientes
+// ajustan su juego para ver el mismo cielo.
+struct WorldStateMsg {
+    float    gameHour;        // 0..24 (variable global GameHour)
+    float    gameDaysPassed;  // dias transcurridos (GameDaysPassed)
+    uint32_t weatherFormId;   // TESWeather actual del host (0 = ninguno)
+};
+
 struct ChatMessageMsg {
     uint32_t senderId;
     char message[256];
@@ -150,6 +159,9 @@ public:
     // Equipo recibido de un jugador remoto. Devuelve false si aun no llego.
     bool GetEquipment(uint32_t playerId, PlayerEquipmentMsg& out);
 
+    // Ultimo estado del mundo recibido del host. false si no hay (o lleva >5 s sin llegar).
+    bool GetWorldState(WorldStateMsg& out);
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -178,6 +190,9 @@ private:
     std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_remoteLastSeen;
     std::unordered_map<uint32_t, PlayerAppearanceMsg> m_remoteAppearance;
     std::unordered_map<uint32_t, PlayerEquipmentMsg> m_remoteEquipment;
+    WorldStateMsg m_worldState{};
+    std::chrono::steady_clock::time_point m_worldStateTime{};
+    bool m_hasWorldState = false;
 
     // NPCs difundidos por el host (formId -> estado) + cuando se vio cada uno.
     std::unordered_map<uint32_t, NpcStateMsg> m_remoteNpcs;

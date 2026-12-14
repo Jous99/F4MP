@@ -24,6 +24,7 @@ enum class MessageType : uint16_t {
     PlayerAnimation = 12,
     PlayerAppearance = 13,
     PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
+    WorldState = 15,        // el host difunde hora y clima
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -92,6 +93,14 @@ struct PlayerEquipmentMsg {
     uint8_t  count;          // cuantas entradas de items[] son validas
     uint8_t  _pad[3];
     uint32_t items[32];
+};
+
+// Estado del mundo que difunde el HOST cada segundo: hora y clima. Los demas clientes
+// ajustan su juego para ver el mismo cielo.
+struct WorldStateMsg {
+    float    gameHour;        // 0..24 (variable global GameHour)
+    float    gameDaysPassed;  // dias transcurridos (GameDaysPassed)
+    uint32_t weatherFormId;   // TESWeather actual del host (0 = ninguno)
 };
 
 struct ChatMessageMsg {
@@ -179,6 +188,7 @@ private:
     void HandleNpcState(HSteamNetConnection conn, const NpcStateMsg* msg);
     void HandlePlayerAppearance(HSteamNetConnection conn, const PlayerAppearanceMsg* msg);
     void HandlePlayerEquipment(HSteamNetConnection conn, const PlayerEquipmentMsg* msg);
+    void HandleWorldState(HSteamNetConnection conn, const WorldStateMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);
