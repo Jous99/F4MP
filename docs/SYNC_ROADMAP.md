@@ -37,7 +37,7 @@ Lo indica la columna *Servidor*.
 | El jugador remoto como objetivo | 🧪 | — | En el host, los NPCs atacan al cuerpo del jugador remoto como a cualquier jugador; el daño le llega por `PlayerDamage`. |
 | Loot de cadáveres | 🧪 | — | Cubierto por la sincronización de contenedores (`WorldItem`). |
 | Diálogos y escenas | ⬜ | Sí | Cada jugador habla con su copia del NPC; las consecuencias llegan por las misiones. Sincronizar el audio/subtítulos es para más adelante. |
-| Devolver la IA al salir de rango | 🟡 | — | Se suelta la animación y `forceSneak`; falta reactivar su paquete de IA. |
+| Devolver la IA al salir de rango | 🧪 | — | Se suelta la animación y `forceSneak`, y se restaura el paquete de IA original (`initialPackage` vía `PutCreatedPackage`). Falta probar en el juego. |
 | NPCs creados en partida (FormID ≥ 0xFF000000) | 🧪 | **Sí** | `NpcState` lleva `baseId`. Los clientes crean una copia (`placeatme` de la base) y emparejan el FormID del host con el suyo; la borran cuando el host deja de mandarlo. Falta: NPCs cuya base también es temporal (algunos niveles/plantillas). |
 
 ## Mundo

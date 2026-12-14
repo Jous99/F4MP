@@ -1297,6 +1297,7 @@ namespace F4MP
 
     // CLIENTE: deja de conducir la animacion de un NPC. Si no quitamos bIsSynced, su grafo
     // seguiria "obedeciendo" la ultima Speed que le pusimos aunque ya no lo controlemos.
+    // Restauramos el paquete de IA original para que el NPC recupere su comportamiento normal.
     static void ReleaseNpcAnim(uint32_t fid)
     {
         auto* form = RE::TESForm::GetFormByID(LocalNpcFid(fid));
@@ -1304,6 +1305,11 @@ namespace F4MP
         if (actor) {
             actor->SetGraphVariableBool("bIsSynced", false);
             actor->forceSneak = 0;               // devolverle a su IA la decision de agacharse
+            // Restaurar el paquete de IA original para que el NPC recupere su comportamiento.
+            // initialPackage se guardo cuando el NPC fue creado/loaded por primera vez.
+            if (actor->initialPackage) {
+                actor->PutCreatedPackage(actor->initialPackage, false, false, false);
+            }
         }
     }
 
