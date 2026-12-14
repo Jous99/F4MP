@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -74,17 +75,45 @@ namespace F4MP
         e.playerId = myId;
         auto* pl = RE::PlayerCharacter::GetSingleton();
         if (!pl || !pl->inventoryList) return e;
+        // Cual es el arma PRINCIPAL? La que esta en el indice de equipo 0 (el 2 son las
+        // granadas, por ejemplo). Lo sacamos de la lista de objetos equipados del proceso.
+        RE::TESForm* armaPrincipal = nullptr;
+        if (pl->currentProcess && pl->currentProcess->middleHigh) {
+            auto* mh = pl->currentProcess->middleHigh;
+            mh->equippedItemsLock.lock();
+            for (auto& eqi : mh->equippedItems) {
+                if (eqi.equipIndex.index == 0 && eqi.item.object && eqi.item.object->Is(RE::ENUM_FORM_ID::kWEAP)) {
+                    armaPrincipal = eqi.item.object;
+                    break;
+                }
+            }
+            mh->equippedItemsLock.unlock();
+        }
+
         auto* inv = pl->inventoryList;
         inv->rwLock.lock_read();               // el juego tambien toca el inventario: candado de lectura
         for (auto& item : inv->data) {
-            if (e.count >= std::size(e.items)) break;
             auto* obj = item.object;
             if (!obj || !(obj->Is(RE::ENUM_FORM_ID::kARMO) || obj->Is(RE::ENUM_FORM_ID::kWEAP)))
                 continue;                      // solo ropa/armadura y armas
             if (obj->GetFormID() >= 0xFF000000)
                 continue;                      // objeto creado en partida: su ID no existe en el otro PC
             for (auto* st = item.stackData.get(); st; st = st->nextStack.get()) {
-                if (st->IsEquipped()) { e.items[e.count++] = obj->GetFormID(); break; }
+                if (!st->IsEquipped()) continue;
+                if (obj == armaPrincipal && e.weaponId == 0) {
+                    // Arma principal: guardamos su ID y la lista de mods de ESTA pila.
+                    e.weaponId = obj->GetFormID();
+                    auto* ie = st->extra ? st->extra->GetByType<RE::BGSObjectInstanceExtra>() : nullptr;
+                    if (ie && ie->values) {
+                        for (const auto& d : ie->GetIndexData()) {
+                            if (d.disabled || e.numMods >= std::size(e.mods)) continue;
+                            e.mods[e.numMods++] = { d.objectID, d.index, d.rank, { 0, 0 } };
+                        }
+                    }
+                } else if (e.count < std::size(e.items)) {
+                    e.items[e.count++] = obj->GetFormID();
+                }
+                break;
             }
         }
         inv->rwLock.unlock_read();
@@ -103,10 +132,13 @@ namespace F4MP
         std::sort(eq.items, eq.items + eq.count);   // ordenado: asi comparar es facil
         const auto ahora = std::chrono::steady_clock::now();
         const bool cambio = eq.count != s_last.count ||
-                            !std::equal(eq.items, eq.items + eq.count, s_last.items);
+                            !std::equal(eq.items, eq.items + eq.count, s_last.items) ||
+                            eq.weaponId != s_last.weaponId || eq.numMods != s_last.numMods ||
+                            std::memcmp(eq.mods, s_last.mods, sizeof(eq.mods)) != 0;
         if (cambio || std::chrono::duration<float>(ahora - s_lastSend).count() > 3.0f) {
             net.SendPacket(Network::MessageType::PlayerEquipment, &eq, sizeof(eq));
-            if (cambio) REX::INFO("[F4MP] equipo enviado: {} objeto(s)", eq.count);
+            if (cambio) REX::INFO("[F4MP] equipo enviado: {} objeto(s), arma {:#x} con {} mod(s)",
+                eq.count, eq.weaponId, eq.numMods);
             s_last = eq;
             s_lastSend = ahora;
         }
@@ -422,7 +454,7 @@ namespace F4MP
 
     // Equipo que ya le hemos puesto a cada cuerpo (pid -> FormIDs ordenados), para tocar
     // el inventario SOLO cuando el jugador cambia algo (no 60 veces por segundo).
-    struct BodyEquipState { std::vector<uint32_t> items; bool limpio = false; };
+    struct BodyEquipState { std::vector<uint32_t> items; std::vector<uint32_t> arma; bool limpio = false; };
     static std::unordered_map<uint32_t, BodyEquipState> g_equipState;
 
     static void EquipForm(RE::Actor* actor, RE::TESForm* form, bool equipar)
@@ -473,6 +505,58 @@ namespace F4MP
             REX::WARN("[F4MP] accion {}: el grafo no acepto ningun evento conocido", esDisparo ? "disparo" : "recarga");
     }
 
+    // Pone en la mano del cuerpo el arma principal CON SUS MODS (la misma configuracion que
+    // el jugador). Pasos: quitarle las copias que tuviera de esa arma, darle una nueva,
+    // montarle cada mod en el inventario y equiparla.
+    static void ApplyWeapon(uint32_t pid, RE::Actor* actor, const Network::PlayerEquipmentMsg& eq, uint32_t armaAnterior)
+    {
+        auto* mgr = RE::ActorEquipManager::GetSingleton();
+        if (!mgr) return;
+        if (eq.weaponId == 0) {                                // ahora va a punos
+            if (armaAnterior) EquipForm(actor, RE::TESForm::GetFormByID(armaAnterior), false);
+            REX::INFO("[F4MP] jug {}: sin arma (punos)", pid);
+            return;
+        }
+        auto* wf = RE::TESForm::GetFormByID(eq.weaponId);
+        auto* weap = wf ? wf->As<RE::TESBoundObject>() : nullptr;
+        if (!weap) { REX::WARN("[F4MP] jug {}: arma {:#x} desconocida aqui", pid, eq.weaponId); return; }
+
+        // 1) Fuera las copias viejas (podrian tener otros mods).
+        if (actor->inventoryList) {
+            const auto n = actor->inventoryList->GetItemCount(weap);
+            if (n > 0) {
+                RE::TESObjectREFR::RemoveItemData rd(weap, static_cast<std::int32_t>(n));
+                actor->RemoveItem(rd);
+            }
+        }
+        // 2) Una copia nueva, "de fabrica".
+        actor->AddObjectToContainer(weap, nullptr, 1, nullptr, RE::ITEM_REMOVE_REASON::kNone);
+        // 3) Montar cada mod en esa copia (la pila 0 del objeto en el inventario).
+        int montados = 0;
+        for (uint8_t i = 0; i < eq.numMods && i < std::size(eq.mods); ++i) {
+            auto* mf = RE::TESForm::GetFormByID(eq.mods[i].modId);
+            auto* mod = mf ? mf->As<RE::BGSMod::Attachment::Mod>() : nullptr;
+            if (!mod) continue;
+            bool ok = false;
+            RE::BGSInventoryItem::ModifyModDataFunctor escribir(mod, static_cast<std::int8_t>(eq.mods[i].index), true, &ok);
+            RE::BGSInventoryItem::CheckStackIDFunctor pila0(0);
+            actor->FindAndWriteStackDataForInventoryItem(weap, pila0, escribir);
+            if (ok) montados++;
+        }
+        // 4) Equipar. El ultimo "true" (locked) bloquea el arma para que la IA del cuerpo
+        //    no la cambie por otra "mejor" de su inventario.
+        RE::BGSObjectInstance inst(weap, nullptr);
+        mgr->EquipObject(actor, inst, 0, 1, nullptr, false, true, false, true, true);
+        REX::INFO("[F4MP] jug {}: arma {:#x} equipada con {}/{} mods", pid, eq.weaponId, montados, eq.numMods);
+
+        // Si ya la tenia en la mano, guardar y volver a sacar para que se vea la nueva.
+        auto an = g_animState.find(pid);
+        if (an != g_animState.end() && an->second.weaponDrawn) {
+            actor->DrawWeaponMagicHands(false);
+            actor->DrawWeaponMagicHands(true);
+        }
+    }
+
     // Viste al cuerpo con el equipo que manda su jugador.
     static void ApplyEquipment(uint32_t pid, RE::Actor* actor)
     {
@@ -481,8 +565,12 @@ namespace F4MP
         std::vector<uint32_t> nuevo(eq.items, eq.items + std::min<uint32_t>(eq.count, 32));
         std::sort(nuevo.begin(), nuevo.end());
 
+        // "Firma" del arma: su ID + los IDs de sus mods. Si cambia algo, hay que rehacerla.
+        std::vector<uint32_t> firmaArma{ eq.weaponId };
+        for (uint8_t i = 0; i < eq.numMods && i < std::size(eq.mods); ++i) firmaArma.push_back(eq.mods[i].modId);
+
         BodyEquipState& st = g_equipState[pid];
-        if (st.limpio && nuevo == st.items) return;          // nada nuevo: no tocar
+        if (st.limpio && nuevo == st.items && firmaArma == st.arma) return;   // nada nuevo: no tocar
 
         if (!st.limpio) {
             // Primera vez: el cuerpo es una copia de TU personaje (placeatme 7) y viene con
@@ -501,8 +589,16 @@ namespace F4MP
             // (Desequipamos FUERA del candado: desequipar modifica el inventario.)
             for (auto* f : puesto) EquipForm(actor, f, false);
             st.items.clear();
+            st.arma.clear();
             st.limpio = true;
         }
+
+        // Arma principal (con sus mods), solo si ha cambiado.
+        if (firmaArma != st.arma) {
+            ApplyWeapon(pid, actor, eq, st.arma.empty() ? 0 : st.arma[0]);
+            st.arma = firmaArma;
+        }
+        if (nuevo == st.items) return;                         // la ropa no cambio
 
         // Quitar lo que ya no lleva y poner lo nuevo.
         for (uint32_t fid : st.items)

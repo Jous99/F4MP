@@ -93,7 +93,14 @@ struct PlayerEquipmentMsg {
     uint32_t playerId;
     uint8_t  count;          // cuantas entradas de items[] son validas
     uint8_t  _pad[3];
-    uint32_t items[32];
+    uint32_t items[32];      // ropa/armadura y armas secundarias (p. ej. granadas)
+    // ARMA PRINCIPAL aparte, con sus MODIFICACIONES (OMODs): en Fallout 4 una misma arma
+    // base cambia muchisimo segun sus piezas (canon, culata, mira...). Sin los mods, el
+    // otro PC veria la version "de fabrica" (por eso salia un arma distinta).
+    uint32_t weaponId;       // FormID del arma en la mano (0 = punos)
+    uint8_t  numMods;
+    uint8_t  _pad2[3];
+    struct WeaponMod { uint32_t modId; uint8_t index; uint8_t rank; uint8_t _pad[2]; } mods[24];
 };
 
 // Estado del mundo que difunde el HOST cada segundo: hora y clima. Los demas clientes

@@ -18,7 +18,7 @@ Lo indica la columna *Servidor*.
 | Agacharse | ✅ | — | `forceSneak` para que la IA no levante el cuerpo. |
 | Arma en mano (postura) | ✅ | — | `DrawWeaponMagicHands`. |
 | Ropa equipada | 🧪 | **Sí** | Mensaje `PlayerEquipment` (14). Parece que funciona; revisar más adelante. |
-| Arma en la mano | 🧪 | **Sí** | Mismo mensaje. Al cambiar de arma con ella en la mano, se guarda y se vuelve a sacar. **Las dos máquinas necesitan la versión nueva.** |
+| Arma en la mano | 🧪 | **Sí** | Arma principal aparte, **con sus mods (OMODs)**: antes se veía la versión "de fábrica". Se equipa bloqueada para que la IA no la cambie. |
 | Apariencia (cara, pelo, sexo) | ⬜ | — | Difícil: el cuerpo usa la base del jugador local (0x7). Hay que crear un NPC base por jugador. |
 | Disparos / recarga (animación) | 🧪 | **Sí** | Mensaje `PlayerAction` (16). Se detecta con `gunState` y el cuerpo recibe el evento de animación. Primera versión: el log dice qué evento acepta el juego. Aún **sin bala ni daño real**. |
 | Vida, daño y muerte de jugadores | ⬜ | Sí | |
