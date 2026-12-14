@@ -36,6 +36,25 @@ namespace F4MP
     static void BroadcastNpcs();    // host: difundir NPCs cercanos
     static void NpcsSync();         // cliente: conducir NPCs locales por FormID
 
+    // "Health" es un ActorValue (como Fuerza o Carisma). Para leerlo o cambiarlo el juego
+    // pide su ActorValueInfo, que sacamos de la tabla global. nullptr si aun no esta lista.
+    static const RE::ActorValueInfo* HealthAV()
+    {
+        auto* avs = RE::ActorValue::GetSingleton();
+        return avs ? avs->health : nullptr;
+    }
+
+    // Pone la vida ACTUAL de un actor a un valor exacto. El juego no tiene "SetHealth":
+    // la vida actual = maxima - "danio acumulado". Asi que para subirla restauramos
+    // (RestoreActorValue) y para bajarla anadimos danio (ModActorValue con kDamage).
+    static void SetHealth(RE::Actor* actor, const RE::ActorValueInfo& hp, float valor)
+    {
+        const float actual = actor->GetActorValue(hp);
+        const float diff = valor - actual;
+        if (diff > 0.01f)       actor->RestoreActorValue(hp, diff);
+        else if (diff < -0.01f) actor->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, hp, diff);
+    }
+
     // Captura la apariencia del jugador local (Fase 2A) para enviarla al servidor.
     static Network::PlayerAppearanceMsg CaptureAppearance(uint32_t myId)
     {
@@ -679,6 +698,15 @@ namespace F4MP
             // Ropa y armas del jugador remoto (solo hace algo cuando cambian).
             ApplyEquipment(pid, actor);
 
+            // MODO COOPERATIVO: el cuerpo de otro jugador no puede morir en MI juego. Si
+            // un NPC (o una bala perdida) le quita vida aqui, se la devolvemos entera cada
+            // tick. Su vida "de verdad" es la de su propio juego.
+            if (const auto* hp = HealthAV()) {
+                const float maxHp = actor->GetPermanentActorValue(*hp);
+                if (maxHp > 0.0f && actor->GetActorValue(*hp) < maxHp)
+                    SetHealth(actor, *hp, maxHp);
+            }
+
             // Disparos / recargas recibidos para ESTE jugador.
             for (const auto& a : acciones) {
                 if (a.playerId != pid) continue;
@@ -914,6 +942,9 @@ namespace F4MP
         bool animInit = false;      // ya hemos fijado el estado inicial?
         // --- muerte ---
         bool dead = false;          // el host dijo que esta muerto y ya lo matamos aqui
+        // --- vida ---
+        float lastHp = 0.0f;        // vida que le pusimos en el tick anterior (la del host)
+        bool hpInit = false;        // ya le hemos puesto la vida del host al menos una vez?
     };
     static std::unordered_map<uint32_t, NpcDriveState> g_drivenNpcs;
 
@@ -949,6 +980,22 @@ namespace F4MP
         const RE::NiPoint3 myPos = pl->GetPosition();
         const auto claimed = ClaimedFormIds();   // cuerpos de jugador: NO son NPCs
         const auto ahora = std::chrono::steady_clock::now();
+        const auto* hp = HealthAV();
+
+        // ---- DANIO que hicieron los otros jugadores a mis NPCs ----
+        // Yo soy el host: mi copia del NPC es "la de verdad". Le aplico el danio aqui y la
+        // vida nueva viajara a todos en el NpcStateMsg de abajo (campo health).
+        for (const auto& d : net.PopNpcDamage()) {
+            auto* f = RE::TESForm::GetFormByID(d.formId);
+            auto* a = f ? f->As<RE::Actor>() : nullptr;
+            if (!a || !hp || a->IsDead(false) || d.amount <= 0.0f || d.amount > 100000.0f) continue;
+            a->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, *hp, -d.amount);
+            // Normalmente quitar la vida hasta 0 ya lo mata, pero por si acaso (p. ej. el
+            // motor aun no lo ha procesado) lo rematamos nosotros.
+            if (a->GetActorValue(*hp) <= 0.0f && !a->IsDead(false))
+                a->KillImpl(nullptr, d.amount, true, false);
+            REX::INFO("[F4MP] NPC {:#x}: -{:.1f} de vida (danio de otro jugador)", d.formId, d.amount);
+        }
 
         int count = 0;
         cell->ForEachReferenceInRange(myPos, 4000.0f, [&](RE::TESObjectREFR* ref) {
@@ -991,6 +1038,7 @@ namespace F4MP
             // Muerte: el campo isDead ya existia en el struct, asi que NO hace falta
             // recompilar el servidor (solo reenvia los bytes tal cual).
             msg.isDead = actor->IsDead(false);
+            msg.health = hp ? actor->GetActorValue(*hp) : 0.0f;
             net.SendPacket(Network::MessageType::NpcState, &msg, sizeof(msg));
             count++;
             return RE::BSContainer::ForEachResult::kContinue;
@@ -1018,6 +1066,10 @@ namespace F4MP
 
         auto npcs = net.GetRemoteNpcs();
         const auto ahora = std::chrono::steady_clock::now();
+        const auto* hp = HealthAV();
+        // Los danios a NPCs que mandan otros clientes solo los aplica el host. Yo no lo
+        // soy: vacio la cola para que no crezca.
+        (void)net.PopNpcDamage();
 
         // Soltar los NPCs que el host ya no difunde (se alejaron): dejan de estar tomados.
         for (auto it = g_drivenNpcs.begin(); it != g_drivenNpcs.end();) {
@@ -1059,16 +1111,40 @@ namespace F4MP
                 }
                 continue;                              // a un muerto no se le conduce
             }
-            // Caso raro: el host lo tiene VIVO pero aqui esta muerto (lo mataste tu, que no
-            // eres host). Aun no mandamos el danio al host (siguiente paso), asi que solo lo
-            // dejamos quieto en vez de arrastrar un cadaver por el suelo.
+            // El host lo tiene VIVO pero aqui esta muerto: lo has matado tu de un golpe
+            // (no eres host). Le pedimos al host que le quite toda la vida que le quedaba,
+            // para que muera tambien alli y el resto de jugadores lo vea morir.
             if (actor->IsDead(false)) {
                 if (!st.dead) {
                     st.dead = true;
                     ReleaseNpcAnim(fid);
-                    REX::WARN("[F4MP] NPC {:#x} muerto aqui pero vivo en el host (desincronizado)", fid);
+                    Network::NpcDamageMsg d{};
+                    d.formId = fid;
+                    d.amount = (st.hpInit ? st.lastHp : s.health) + 1.0f;
+                    net.SendPacket(Network::MessageType::NpcDamage, &d, sizeof(d));
+                    REX::INFO("[F4MP] NPC {:#x} muerto aqui: pido al host que lo mate", fid);
                 }
                 continue;
+            }
+
+            // ---- VIDA Y DANIO (cooperativo, host autoritativo) ----
+            // Cada tick le ponemos al NPC la vida que dice el host. Si desde el tick anterior
+            // ha BAJADO por debajo de esa vida, es que le hemos pegado nosotros: mandamos esa
+            // diferencia al host (NpcDamage) y dejamos que sea el host quien la aplique. Asi
+            // no se cuenta dos veces ni cada jugador ve una vida distinta.
+            if (hp) {
+                const float local = actor->GetActorValue(*hp);
+                if (st.hpInit && local < st.lastHp - 0.5f) {
+                    Network::NpcDamageMsg d{};
+                    d.formId = fid;
+                    d.amount = st.lastHp - local;
+                    net.SendPacket(Network::MessageType::NpcDamage, &d, sizeof(d));
+                }
+                // Si el host aun no ha aplicado nuestro golpe, durante un instante el NPC
+                // recupera la vida; en cuanto el host la baje nos llega la buena.
+                SetHealth(actor, *hp, s.health);
+                st.lastHp = s.health;
+                st.hpInit = true;
             }
 
             // ---- PREDICCION entre paquetes ----

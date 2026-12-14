@@ -94,6 +94,7 @@ void NetworkClient::Disconnect() {
         m_remoteAppearance.clear();
         m_remoteEquipment.clear();
         m_remoteNpcs.clear();
+        m_npcDamage.clear();
         m_npcLastSeen.clear();
     }
     REX::INFO("[Network] Desconectado");
@@ -153,6 +154,7 @@ void NetworkClient::OnConnStatusChanged(SteamNetConnectionStatusChangedCallback_
                 m_remoteAppearance.clear();
         m_remoteEquipment.clear();
         m_remoteNpcs.clear();
+        m_npcDamage.clear();
         m_npcLastSeen.clear();
             }
             break;
@@ -237,6 +239,13 @@ void NetworkClient::PumpMessages() {
                     if (a->playerId != m_playerId && m_actions.size() < 256)  // tope por si nadie las lee
                         m_actions.push_back(*a);
                 }
+            } else if (header->type == MessageType::NpcDamage) {
+                const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
+                if (payloadSize >= sizeof(NpcDamageMsg)) {
+                    std::lock_guard<std::mutex> lock(m_remoteMutex);
+                    if (m_npcDamage.size() < 256)            // tope por si nadie las lee
+                        m_npcDamage.push_back(*reinterpret_cast<const NpcDamageMsg*>(payload));
+                }
             } else if (header->type == MessageType::WorldState) {
                 const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
                 if (payloadSize >= sizeof(WorldStateMsg)) {
@@ -277,6 +286,13 @@ std::vector<PlayerActionMsg> NetworkClient::PopActions() {
     std::lock_guard<std::mutex> lock(m_remoteMutex);
     std::vector<PlayerActionMsg> out;
     out.swap(m_actions);
+    return out;
+}
+
+std::vector<NpcDamageMsg> NetworkClient::PopNpcDamage() {
+    std::lock_guard<std::mutex> lock(m_remoteMutex);
+    std::vector<NpcDamageMsg> out;
+    out.swap(m_npcDamage);
     return out;
 }
 

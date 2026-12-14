@@ -300,6 +300,15 @@ void GameServer::HandlePlayerAction(HSteamNetConnection conn, const PlayerAction
     BroadcastMessage(MessageType::PlayerAction, &out, sizeof(out), it->second.id);
 }
 
+void GameServer::HandleNpcDamage(HSteamNetConnection conn, const NpcDamageMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    // El servidor no sabe quien es el host: lo reenvia a todos menos al que lo mando.
+    // Solo el host lo aplica; los demas lo descartan.
+    BroadcastMessage(MessageType::NpcDamage, msg, sizeof(NpcDamageMsg), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -363,7 +372,8 @@ void GameServer::ProcessMessages() {
                     HandlePlayerPosition(msg->m_conn, reinterpret_cast<const PlayerPositionMsg*>(payload));
                     break;
                 case MessageType::NpcState:
-                    HandleNpcState(msg->m_conn, reinterpret_cast<const NpcStateMsg*>(payload));
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(NpcStateMsg)))
+                        HandleNpcState(msg->m_conn, reinterpret_cast<const NpcStateMsg*>(payload));
                     break;
                 case MessageType::PlayerAppearance:
                     HandlePlayerAppearance(msg->m_conn, reinterpret_cast<const PlayerAppearanceMsg*>(payload));
@@ -375,6 +385,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::PlayerAction:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerActionMsg)))
                         HandlePlayerAction(msg->m_conn, reinterpret_cast<const PlayerActionMsg*>(payload));
+                    break;
+                case MessageType::NpcDamage:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(NpcDamageMsg)))
+                        HandleNpcDamage(msg->m_conn, reinterpret_cast<const NpcDamageMsg*>(payload));
                     break;
                 case MessageType::WorldState:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))

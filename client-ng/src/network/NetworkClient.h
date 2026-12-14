@@ -28,6 +28,7 @@ enum class MessageType : uint16_t {
     PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
     WorldState = 15,        // el host difunde hora y clima
     PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
+    NpcDamage = 17,         // un cliente (no host) hirio a un NPC: el host aplica el danio
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -139,7 +140,16 @@ struct NpcStateMsg {
     float speed;         // para animacion (mas adelante)
     bool isMoving;
     bool isSneaking;
-    bool isDead;         // para muerte (mas adelante)
+    bool isDead;         // el host lo tiene muerto
+    float health;        // vida ACTUAL del NPC en el host (actor value "Health")
+};
+
+// Un cliente que NO es host hirio a un NPC. Como el host manda sobre los NPCs, el
+// cliente no se queda con ese danio: se lo pide al host, que lo aplica a SU copia del
+// NPC y luego difunde la vida nueva (NpcStateMsg.health) a todos.
+struct NpcDamageMsg {
+    uint32_t formId;     // FormID del NPC herido
+    float amount;        // puntos de vida que perdio
 };
 
 #pragma pack(pop)
@@ -184,6 +194,10 @@ public:
     // devuelve y vacia la cola: cada accion se procesa UNA sola vez.
     std::vector<PlayerActionMsg> PopActions();
 
+    // Danios a NPCs que mandaron otros clientes (solo el host los aplica). Igual que
+    // PopActions: devuelve la cola y la vacia.
+    std::vector<NpcDamageMsg> PopNpcDamage();
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -213,6 +227,7 @@ private:
     std::unordered_map<uint32_t, PlayerAppearanceMsg> m_remoteAppearance;
     std::unordered_map<uint32_t, PlayerEquipmentMsg> m_remoteEquipment;
     std::vector<PlayerActionMsg> m_actions;   // cola de acciones pendientes
+    std::vector<NpcDamageMsg> m_npcDamage;    // cola de danios a NPCs pendientes
     WorldStateMsg m_worldState{};
     std::chrono::steady_clock::time_point m_worldStateTime{};
     bool m_hasWorldState = false;
