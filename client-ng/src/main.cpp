@@ -235,6 +235,29 @@ namespace F4MP
                         msg.cellId = 0;
                         lastSend = now;
                         net.SendPacket(Network::MessageType::PlayerPosition, &msg, sizeof(msg));
+
+                        // ---- DISPAROS y RECARGAS ----
+                        // gunState dice que esta haciendo el arma: kFire = disparando,
+                        // kReloading = recargando... Mandamos una accion al ENTRAR en esos
+                        // estados. Con armas automaticas el estado se queda en kFire mientras
+                        // mantienes el gatillo, asi que repetimos el disparo cada 120 ms.
+                        static RE::GUN_STATE s_lastGun = RE::GUN_STATE::kRelaxed;
+                        static auto s_lastFire = now;
+                        const RE::GUN_STATE gun = player->gunState;
+                        const bool disparando = gun == RE::GUN_STATE::kFire || gun == RE::GUN_STATE::kFireSighted;
+                        const bool antesDisp = s_lastGun == RE::GUN_STATE::kFire || s_lastGun == RE::GUN_STATE::kFireSighted;
+                        Network::PlayerActionMsg act{};
+                        act.playerId = net.GetPlayerId();
+                        if (disparando && (!antesDisp || duration_cast<milliseconds>(now - s_lastFire).count() >= 120)) {
+                            act.action = static_cast<uint8_t>(Network::PlayerActionType::Fire);
+                            net.SendPacket(Network::MessageType::PlayerAction, &act, sizeof(act));
+                            s_lastFire = now;
+                        }
+                        if (gun == RE::GUN_STATE::kReloading && s_lastGun != RE::GUN_STATE::kReloading) {
+                            act.action = static_cast<uint8_t>(Network::PlayerActionType::Reload);
+                            net.SendPacket(Network::MessageType::PlayerAction, &act, sizeof(act));
+                        }
+                        s_lastGun = gun;
                     } else {
                         lastSend = now;
                     }
@@ -419,6 +442,37 @@ namespace F4MP
         }
     }
 
+    // Reproduce en el cuerpo un disparo o una recarga. Mandamos el EVENTO de animacion;
+    // como no sabemos aun que nombre acepta el grafo del cuerpo, probamos varios en orden y
+    // nos quedamos con el primero que el juego acepta (y lo apuntamos en el log, una vez).
+    static void PlayAction(RE::Actor* actor, uint8_t action)
+    {
+        static const char* kFire[]   = { "weaponFire", "WeaponFire", "attackStart", "FireWeapon" };
+        static const char* kReload[] = { "reloadStart", "ReloadStart", "Reload", "reloadState" };
+        static int s_fireOk = -1, s_reloadOk = -1;     // indice del evento que funciono
+        const bool esDisparo = action == static_cast<uint8_t>(Network::PlayerActionType::Fire);
+        const char** lista = esDisparo ? kFire : kReload;
+        int& ok = esDisparo ? s_fireOk : s_reloadOk;
+
+        // Para disparar, el arma tiene que estar en la mano.
+        if (!actor->GetWeaponMagicDrawn()) actor->DrawWeaponMagicHands(true);
+
+        if (ok >= 0) {                                 // ya sabemos cual funciona
+            actor->NotifyAnimationGraphImpl(lista[ok]);
+            return;
+        }
+        for (int i = 0; i < 4; ++i) {
+            if (actor->NotifyAnimationGraphImpl(lista[i])) {
+                ok = i;
+                REX::INFO("[F4MP] accion {}: el grafo acepta el evento '{}'", esDisparo ? "disparo" : "recarga", lista[i]);
+                return;
+            }
+        }
+        static int s_avisos = 0;
+        if (s_avisos++ < 5)
+            REX::WARN("[F4MP] accion {}: el grafo no acepto ningun evento conocido", esDisparo ? "disparo" : "recarga");
+    }
+
     // Viste al cuerpo con el equipo que manda su jugador.
     static void ApplyEquipment(uint32_t pid, RE::Actor* actor)
     {
@@ -515,6 +569,9 @@ namespace F4MP
             REX::INFO("[F4MP] cuerpo eliminado (jugador {} desconectado, actor {:#x})", pid, fid);
         }
 
+        // Acciones puntuales (disparos, recargas) llegadas desde el ultimo tick.
+        const auto acciones = net.PopActions();
+
         // 1. Mover suavemente los cuerpos hacia la posicion de su jugador.
         for (auto& [pid, fid] : g_bodies) {
             auto it = remotos.find(pid);
@@ -525,6 +582,12 @@ namespace F4MP
 
             // Ropa y armas del jugador remoto (solo hace algo cuando cambian).
             ApplyEquipment(pid, actor);
+
+            // Disparos / recargas recibidos para ESTE jugador.
+            for (const auto& a : acciones) {
+                if (a.playerId != pid) continue;
+                PlayAction(actor, a.action);
+            }
 
             // Una sola vez, cuando el grafo ya esta cargado, volcar sus variables.
             if (!g_graphDumped) {

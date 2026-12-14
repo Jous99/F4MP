@@ -7,6 +7,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <chrono>
+#include <vector>
 
 #include <steam/steamnetworkingsockets.h>
 #include <steam/isteamnetworkingsockets.h>
@@ -26,6 +27,7 @@ enum class MessageType : uint16_t {
     PlayerAppearance = 13,
     PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
     WorldState = 15,        // el host difunde hora y clima
+    PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -105,6 +107,15 @@ struct WorldStateMsg {
     uint32_t weatherFormId;   // TESWeather actual del host (0 = ninguno)
 };
 
+// Accion PUNTUAL de un jugador (no es un estado continuo como la posicion): disparar,
+// recargar... Se manda en el momento en que ocurre.
+enum class PlayerActionType : uint8_t { Fire = 1, Reload = 2 };
+struct PlayerActionMsg {
+    uint32_t playerId;
+    uint8_t  action;         // PlayerActionType
+    uint8_t  _pad[3];
+};
+
 struct ChatMessageMsg {
     uint32_t senderId;
     char message[256];
@@ -162,6 +173,10 @@ public:
     // Ultimo estado del mundo recibido del host. false si no hay (o lleva >5 s sin llegar).
     bool GetWorldState(WorldStateMsg& out);
 
+    // Acciones puntuales recibidas (disparos, recargas) desde la ultima llamada. Las
+    // devuelve y vacia la cola: cada accion se procesa UNA sola vez.
+    std::vector<PlayerActionMsg> PopActions();
+
     // Copia de los NPCs difundidos por el host (formId -> ultimo estado).
     std::unordered_map<uint32_t, NpcStateMsg> GetRemoteNpcs();
 
@@ -190,6 +205,7 @@ private:
     std::unordered_map<uint32_t, std::chrono::steady_clock::time_point> m_remoteLastSeen;
     std::unordered_map<uint32_t, PlayerAppearanceMsg> m_remoteAppearance;
     std::unordered_map<uint32_t, PlayerEquipmentMsg> m_remoteEquipment;
+    std::vector<PlayerActionMsg> m_actions;   // cola de acciones pendientes
     WorldStateMsg m_worldState{};
     std::chrono::steady_clock::time_point m_worldStateTime{};
     bool m_hasWorldState = false;

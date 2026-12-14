@@ -25,6 +25,7 @@ enum class MessageType : uint16_t {
     PlayerAppearance = 13,
     PlayerEquipment = 14,   // armas/ropa puestas (Fase 3)
     WorldState = 15,        // el host difunde hora y clima
+    PlayerAction = 16,      // accion puntual de un jugador: disparo, recarga...
     ChatMessage = 20,
     DamageDealt = 30,
     EntitySpawn = 40,
@@ -101,6 +102,15 @@ struct WorldStateMsg {
     float    gameHour;        // 0..24 (variable global GameHour)
     float    gameDaysPassed;  // dias transcurridos (GameDaysPassed)
     uint32_t weatherFormId;   // TESWeather actual del host (0 = ninguno)
+};
+
+// Accion PUNTUAL de un jugador (no es un estado continuo como la posicion): disparar,
+// recargar... Se manda en el momento en que ocurre.
+enum class PlayerActionType : uint8_t { Fire = 1, Reload = 2 };
+struct PlayerActionMsg {
+    uint32_t playerId;
+    uint8_t  action;         // PlayerActionType
+    uint8_t  _pad[3];
 };
 
 struct ChatMessageMsg {
@@ -189,6 +199,7 @@ private:
     void HandlePlayerAppearance(HSteamNetConnection conn, const PlayerAppearanceMsg* msg);
     void HandlePlayerEquipment(HSteamNetConnection conn, const PlayerEquipmentMsg* msg);
     void HandleWorldState(HSteamNetConnection conn, const WorldStateMsg* msg);
+    void HandlePlayerAction(HSteamNetConnection conn, const PlayerActionMsg* msg);
     void HandleChatMessage(HSteamNetConnection conn, const ChatMessageMsg* msg);
 
     void BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId = 0);

@@ -291,6 +291,15 @@ void GameServer::HandleWorldState(HSteamNetConnection conn, const WorldStateMsg*
     BroadcastMessage(MessageType::WorldState, msg, sizeof(WorldStateMsg), it->second.id);
 }
 
+void GameServer::HandlePlayerAction(HSteamNetConnection conn, const PlayerActionMsg* msg) {
+    std::lock_guard<std::mutex> lock(m_clientsMutex);
+    auto it = m_clients.find(conn);
+    if (it == m_clients.end()) return;
+    PlayerActionMsg out = *msg;
+    out.playerId = it->second.id;     // id autoritativo del servidor
+    BroadcastMessage(MessageType::PlayerAction, &out, sizeof(out), it->second.id);
+}
+
 void GameServer::BroadcastMessage(MessageType type, const void* data, uint32_t size, uint32_t excludeId) {
     MessageHeader header;
     header.type = type;
@@ -362,6 +371,10 @@ void GameServer::ProcessMessages() {
                 case MessageType::PlayerEquipment:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerEquipmentMsg)))
                         HandlePlayerEquipment(msg->m_conn, reinterpret_cast<const PlayerEquipmentMsg*>(payload));
+                    break;
+                case MessageType::PlayerAction:
+                    if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(PlayerActionMsg)))
+                        HandlePlayerAction(msg->m_conn, reinterpret_cast<const PlayerActionMsg*>(payload));
                     break;
                 case MessageType::WorldState:
                     if (msg->m_cbSize >= (int)(sizeof(MessageHeader) + sizeof(WorldStateMsg)))

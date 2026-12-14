@@ -229,6 +229,14 @@ void NetworkClient::PumpMessages() {
                         m_remoteEquipment[eq->playerId] = *eq;
                     }
                 }
+            } else if (header->type == MessageType::PlayerAction) {
+                const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
+                if (payloadSize >= sizeof(PlayerActionMsg)) {
+                    const auto* a = reinterpret_cast<const PlayerActionMsg*>(payload);
+                    std::lock_guard<std::mutex> lock(m_remoteMutex);
+                    if (a->playerId != m_playerId && m_actions.size() < 256)  // tope por si nadie las lee
+                        m_actions.push_back(*a);
+                }
             } else if (header->type == MessageType::WorldState) {
                 const size_t payloadSize = (size_t)msg->m_cbSize - sizeof(MessageHeader);
                 if (payloadSize >= sizeof(WorldStateMsg)) {
@@ -263,6 +271,13 @@ void NetworkClient::PumpMessages() {
         }
         msg->Release();
     }
+}
+
+std::vector<PlayerActionMsg> NetworkClient::PopActions() {
+    std::lock_guard<std::mutex> lock(m_remoteMutex);
+    std::vector<PlayerActionMsg> out;
+    out.swap(m_actions);
+    return out;
 }
 
 bool NetworkClient::GetWorldState(WorldStateMsg& out) {

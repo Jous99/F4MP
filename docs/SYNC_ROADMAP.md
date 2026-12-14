@@ -20,7 +20,7 @@ Lo indica la columna *Servidor*.
 | Ropa equipada | 🧪 | **Sí** | Mensaje `PlayerEquipment` (14). Parece que funciona; revisar más adelante. |
 | Arma en la mano | 🧪 | **Sí** | Mismo mensaje. Al cambiar de arma con ella en la mano, se guarda y se vuelve a sacar. **Las dos máquinas necesitan la versión nueva.** |
 | Apariencia (cara, pelo, sexo) | ⬜ | — | Difícil: el cuerpo usa la base del jugador local (0x7). Hay que crear un NPC base por jugador. |
-| Disparos / ataques / recarga | ⬜ | Sí | |
+| Disparos / recarga (animación) | 🧪 | **Sí** | Mensaje `PlayerAction` (16). Se detecta con `gunState` y el cuerpo recibe el evento de animación. Primera versión: el log dice qué evento acepta el juego. Aún **sin bala ni daño real**. |
 | Vida, daño y muerte de jugadores | ⬜ | Sí | |
 | Nombre sobre la cabeza | 🧪 | — | Etiqueta limpia (nombre + distancia), sin la línea verde; se desvanece con la distancia y desaparece a >150 m. |
 
@@ -51,7 +51,7 @@ Lo indica la columna *Servidor*.
 
 1. ✅/🧪 Ropa y armas
 2. 🧪 Hora y clima
-3. ⬜ Disparos y ataques (que se vea disparar)
+3. 🧪 Disparos y recargas (animación; falta bala/sonido)
 4. ⬜ Vida y daño (jugadores y NPCs)
 5. ⬜ Misiones
 6. ⬜ Puertas, contenedores, objetos
