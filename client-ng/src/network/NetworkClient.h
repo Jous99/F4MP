@@ -174,6 +174,8 @@ struct PlayerDamageMsg {
 //  kind 1 = cogio del suelo el objeto del mundo refId -> los demas lo ocultan (Disable).
 //  kind 2 = saco (count < 0) o metio (count > 0) baseId en el contenedor refId
 //           (cofre, cadaver...) -> los demas hacen lo mismo en SU copia del contenedor.
+//  kind 3 = solto count x baseId al suelo en pos/ang -> los demas crean el objeto ahi
+//           (el ref que crea el juego al soltar es temporal, distinto en cada maquina).
 // Etapa de una mision en el juego del HOST. Las misiones son del host: los demas
 // avanzan su copia de la mision hasta esa etapa (SetStage).
 struct QuestStageMsg {
@@ -190,14 +192,17 @@ struct DoorStateMsg {
     uint8_t  _pad[2];
 };
 
-enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2 };
+enum class WorldItemKind : uint8_t { PickUp = 1, Container = 2, Drop = 3 };
 struct WorldItemMsg {
     uint32_t playerId;
     uint8_t  kind;           // WorldItemKind
     uint8_t  _pad[3];
     uint32_t refId;          // objeto del mundo (kind 1) o contenedor (kind 2)
     uint32_t baseId;         // objeto base (que es: un rifle, una lata...)
-    int32_t  count;          // cuantos (kind 2: negativo = sacados)
+    int32_t  count;          // cuantos (kind 2: negativo = sacados; kind 3: el stack tirado)
+    float    x, y, z;        // kind 3: donde cayo el objeto
+    float    angX, angY, angZ;  // kind 3: rotacion con la que cayo
+    uint32_t originId;       // kind 1 de un objeto SOLTADO: jugador que lo solto (0 = objeto fijo del mundo)
 };
 
 #pragma pack(pop)

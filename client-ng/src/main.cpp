@@ -592,6 +592,16 @@ namespace F4MP
     // Esos cambios se mandan a los demas (WorldItem) para que su mundo quede igual.
     // Ojo: cuando aplicamos los cambios de OTRO jugador, el movimiento no es de 0x14,
     // asi que no se vuelve a mandar (no hay bucle infinito de mensajes).
+    // OBJETOS SOLTADOS AL SUELO. El objeto que crea el juego al soltar tiene un FormID
+    // temporal (>= 0xFF000000), distinto en cada maquina. Para poder decir luego "alguien
+    // lo ha recogido" lo identificamos por (jugador que lo solto, FormID en SU juego):
+    //  - g_myDrops: los que solte YO (su FormID en mi juego).
+    //  - g_dropCopies: (jugador, FormID suyo) -> mi copia; g_dropCopyOrigin al reves.
+    static uint64_t DropKey(uint32_t player, uint32_t ref) { return (uint64_t(player) << 32) | ref; }
+    static std::unordered_set<uint32_t> g_myDrops;
+    static std::unordered_map<uint64_t, uint32_t> g_dropCopies;
+    static std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> g_dropCopyOrigin;
+
     class ContainerSink : public RE::BSTEventSink<RE::TESContainerChangedEvent>
     {
     public:
@@ -611,14 +621,48 @@ namespace F4MP
             m.playerId = net.GetPlayerId();
             m.baseId = e.baseObjectFormID;
             if (otro == 0) {
-                // Del mundo a mi = lo he cogido del suelo. Solo si el objeto es "fijo" del
-                // mundo (FormID < 0xFF000000): los creados en partida tienen otro FormID en
-                // cada maquina. Soltar cosas al suelo (de mi al mundo) aun no se sincroniza.
-                if (!aMi || e.referenceFormID == 0 || e.referenceFormID >= 0xFF000000)
-                    return RE::BSEventNotifyControl::kContinue;
-                m.kind = static_cast<uint8_t>(Network::WorldItemKind::PickUp);
-                m.refId = e.referenceFormID;
-                m.count = n;
+                if (aMi) {
+                    // Del mundo a mi = lo he cogido del suelo. Solo si el objeto es "fijo" del
+                    // mundo (FormID < 0xFF000000): los creados en partida tienen otro FormID en
+                    // cada maquina (esos los recoge cada uno en su copia sin avisar).
+                    const uint32_t r = e.referenceFormID;
+                    if (r == 0) return RE::BSEventNotifyControl::kContinue;
+                    m.kind = static_cast<uint8_t>(Network::WorldItemKind::PickUp);
+                    m.count = n;
+                    if (r < 0xFF000000) {
+                        m.refId = r;                  // objeto fijo: mismo FormID en todos
+                        m.originId = 0;
+                    } else if (auto c = g_dropCopyOrigin.find(r); c != g_dropCopyOrigin.end()) {
+                        // Es mi COPIA de algo que solto otro jugador: lo identificamos por
+                        // quien lo solto y el FormID que tiene en SU juego.
+                        m.originId = c->second.first;
+                        m.refId = c->second.second;
+                        g_dropCopies.erase(DropKey(c->second.first, c->second.second));
+                        g_dropCopyOrigin.erase(c);
+                    } else if (g_myDrops.erase(r)) {
+                        m.originId = net.GetPlayerId();   // lo solte yo y lo recojo yo
+                        m.refId = r;
+                    } else {
+                        return RE::BSEventNotifyControl::kContinue;   // temporal que nadie conoce
+                    }
+                } else {
+                    // De mi al mundo = he soltado el objeto al suelo. El juego crea un ref
+                    // nuevo (temporal, distinto en cada maquina): no se puede referenciar,
+                    // asi que mandamos el objeto base, la cantidad y donde cayo.
+                    // shortcut: sin mods del objeto (OMODs), cuando se mueva el objeto bindeado.
+                    if (e.referenceFormID == 0)
+                        return RE::BSEventNotifyControl::kContinue;
+                    auto* rf = RE::TESForm::GetFormByID(e.referenceFormID);
+                    auto* ref = rf ? rf->As<RE::TESObjectREFR>() : nullptr;
+                    if (!ref) return RE::BSEventNotifyControl::kContinue;
+                    m.kind = static_cast<uint8_t>(Network::WorldItemKind::Drop);
+                    m.count = n;
+                    m.refId = e.referenceFormID;      // su FormID en MI juego (para recogerlo luego)
+                    g_myDrops.insert(e.referenceFormID);
+                    const auto pos = ref->GetPosition();
+                    m.x = pos.x; m.y = pos.y; m.z = pos.z;
+                    m.angX = ref->data.angle.x; m.angY = ref->data.angle.y; m.angZ = ref->data.angle.z;
+                }
             } else {
                 // Contenedor: tiene que ser "fijo" del mundo y no el cuerpo de un jugador.
                 if (otro >= 0xFF000000) return RE::BSEventNotifyControl::kContinue;
@@ -705,17 +749,98 @@ namespace F4MP
         }
     }
 
+    // Objetos que soltaron los demas, pendientes de crear en mi juego (uno a la vez).
+    static std::vector<Network::WorldItemMsg> g_dropQueue;
+    static bool g_dropPending = false;
+    static std::chrono::steady_clock::time_point g_dropAt{};
+
+    // Busca cerca de mi un objeto TEMPORAL (recien creado) de esa base que aun no sea de
+    // nadie. Es como FindNearbyActor, pero para cualquier objeto.
+    static RE::TESObjectREFR* FindNewRef(uint32_t baseId)
+    {
+        auto* pl = RE::PlayerCharacter::GetSingleton();
+        auto* cell = pl ? pl->GetParentCell() : nullptr;
+        if (!cell) return nullptr;
+        RE::TESObjectREFR* found = nullptr;
+        cell->ForEachReferenceInRange(pl->GetPosition(), 600.0f, [&](RE::TESObjectREFR* ref) {
+            if (!ref) return RE::BSContainer::ForEachResult::kContinue;
+            const uint32_t id = ref->GetFormID();
+            auto* base = ref->GetObjectReference();
+            if (id >= 0xFF000000 && base && base->GetFormID() == baseId &&
+                !g_myDrops.contains(id) && !g_dropCopyOrigin.contains(id)) {
+                found = ref;
+                return RE::BSContainer::ForEachResult::kStop;
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        });
+        return found;
+    }
+
+    // Crea en mi juego, uno a uno, los objetos que soltaron los demas. El juego no nos da
+    // (en CommonLibF4) una forma directa de crear un objeto en una posicion, asi que lo
+    // hacemos como con los cuerpos: placeatme junto a mi, buscarlo, y moverlo a su sitio.
+    static void ProcessDrops()
+    {
+        if (g_dropPending) {
+            if (std::chrono::duration<float>(std::chrono::steady_clock::now() - g_dropAt).count() < 0.3f) return;
+            g_dropPending = false;
+            const auto w = g_dropQueue.front();
+            g_dropQueue.erase(g_dropQueue.begin());
+            if (auto* ref = FindNewRef(w.baseId)) {
+                ref->SetPosition(RE::NiPoint3{ w.x, w.y, w.z }, true);
+                ref->SetAngleOnReference(RE::NiPoint3{ w.angX, w.angY, w.angZ });
+                if (w.count > 1 && ref->extraList)            // el stack entero en un solo objeto
+                    ref->extraList->SetCount(static_cast<std::int16_t>((std::min)(w.count, 32767)));
+                g_dropCopies[DropKey(w.playerId, w.refId)] = ref->GetFormID();
+                g_dropCopyOrigin[ref->GetFormID()] = { w.playerId, w.refId };
+                REX::INFO("[F4MP] jug {} solto {:#x} x{}: mi copia {:#x}", w.playerId, w.baseId, w.count, ref->GetFormID());
+            } else {
+                REX::WARN("[F4MP] no encontre la copia del objeto soltado {:#x}", w.baseId);
+            }
+            return;
+        }
+        if (g_dropQueue.empty()) return;
+        char cmd[64];
+        std::snprintf(cmd, sizeof(cmd), "player.placeatme %X 1", g_dropQueue.front().baseId);
+        RE::Console::ExecuteCommand(cmd);
+        g_dropPending = true;
+        g_dropAt = std::chrono::steady_clock::now();
+    }
+
     // Aplica en MI mundo los cambios de objetos que hicieron los demas jugadores.
     static void ApplyWorldItems(Network::NetworkClient& net)
     {
         for (const auto& w : net.PopWorldItems()) {
-            auto* rf = RE::TESForm::GetFormByID(w.refId);
+            if (w.kind == static_cast<uint8_t>(Network::WorldItemKind::Drop)) {
+                // Otro jugador solto un objeto al suelo: aqui no hay un ref que buscar (es
+                // temporal en su juego). Creamos el mismo objeto en el mismo sitio, con el
+                // stack completo en un solo ref, como hace el propio juego al soltar.
+                // Se crean de uno en uno con placeatme (tarda un poco): a la cola.
+                if (w.count > 0 && w.count <= 100000 && g_dropQueue.size() < 64)
+                    g_dropQueue.push_back(w);
+                continue;
+            }
+            // Recoger: averiguar que objeto es en MI juego.
+            uint32_t local = w.refId;
+            if (w.kind == static_cast<uint8_t>(Network::WorldItemKind::PickUp) && w.originId != 0) {
+                if (w.originId == net.GetPlayerId()) {
+                    g_myDrops.erase(w.refId);                 // lo solte yo; lo recogio otro
+                } else {
+                    auto c = g_dropCopies.find(DropKey(w.originId, w.refId));
+                    if (c == g_dropCopies.end()) continue;    // no tengo copia de ese objeto
+                    local = c->second;
+                    g_dropCopyOrigin.erase(local);
+                    g_dropCopies.erase(c);
+                }
+            }
+            auto* rf = RE::TESForm::GetFormByID(local);
             auto* ref = rf ? rf->As<RE::TESObjectREFR>() : nullptr;
             if (!ref) continue;                        // no lo tengo (otra zona / otro mod)
             if (w.kind == static_cast<uint8_t>(Network::WorldItemKind::PickUp)) {
                 // Otro jugador se lo llevo: aqui lo ocultamos para que no haya dos.
                 ref->Disable();
-                REX::INFO("[F4MP] jug {} cogio {:#x}: lo oculto aqui", w.playerId, w.refId);
+                if (local >= 0xFF000000) ref->SetWantsDelete(true);   // era temporal: que se borre
+                REX::INFO("[F4MP] jug {} cogio {:#x}: lo oculto aqui", w.playerId, local);
             } else if (w.kind == static_cast<uint8_t>(Network::WorldItemKind::Container)) {
                 auto* bf = RE::TESForm::GetFormByID(w.baseId);
                 auto* obj = bf ? bf->As<RE::TESBoundObject>() : nullptr;
@@ -938,6 +1063,8 @@ namespace F4MP
             g_equipState.clear();
             g_bodyNpcHitAt.clear();
             g_doorWatch.clear();
+            g_myDrops.clear(); g_dropCopies.clear(); g_dropCopyOrigin.clear();
+            g_dropQueue.clear(); g_dropPending = false;
             return;
         }
         auto remotos = net.GetRemotePlayers();
@@ -966,6 +1093,7 @@ namespace F4MP
 
         // Objetos cogidos y contenedores cambiados por los demas jugadores.
         ApplyWorldItems(net);
+        ProcessDrops();
 
         // Puertas: mandar las mias y aplicar las de los demas.
         SyncDoors(net);
